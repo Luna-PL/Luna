@@ -274,7 +274,8 @@ target_include_directories(core-contracts-test
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 add_executable(effect-requirements-test
-    tests/effect_requirements_test.cpp)
+    tests/effect_requirements_test.cpp
+    src/core/TypeRelations.cpp)
 target_include_directories(effect-requirements-test
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
