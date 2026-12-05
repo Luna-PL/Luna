@@ -371,16 +371,19 @@ std::unique_ptr<TypeAST> TypeResolver::typeToAST(const TypePtr& type) {
     }
     if (t->kind == TypeKind::Event)
         return std::make_unique<NamedTypeAST>("event");
+    if (t->kind == TypeKind::Closure ||
+        (t->kind == TypeKind::Function && !t->effectRequirements.empty())) {
+        // Surface function types cannot spell a closure layout or an open
+        // effect contract. Keep the resolved type for generic signatures.
+        auto named = std::make_unique<NamedTypeAST>(t->toString());
+        named->resolvedType = t;
+        return named;
+    }
     if (t->kind == TypeKind::Function) {
         auto fn = std::make_unique<FunctionTypeAST>();
         for (auto& p : t->paramTypes) fn->paramTypes.push_back(typeToAST(p));
         fn->returnType = typeToAST(t->returnType);
         return fn;
-    }
-    if (t->kind == TypeKind::Closure) {
-        auto named = std::make_unique<NamedTypeAST>(t->toString());
-        named->resolvedType = t;
-        return named;
     }
     if (t->kind == TypeKind::Struct || t->kind == TypeKind::Enum) {
         auto named = std::make_unique<NamedTypeAST>(t->name);

@@ -106,6 +106,9 @@ fn other() -> i32 { return 8; }
 fn operation() -> i32 needs [other] { return effect other(); }
 fn request_only() -> i32 needs [operation] { return effect operation(); }
 fn ordinary_call() -> i32 needs [other] { return operation(); }
+fn identity<T>(value: T) -> T { return value; }
+fn forwarded_call() -> i32 needs [other] { let f = identity(operation); return f(); }
+fn closed_call() -> i32 { let f = identity(other); return f(); }
 fn consume(affine text: string) -> i32 { return 1; }
 fn request_move() -> i32 needs [consume] {
     let text = "x";
@@ -128,6 +131,9 @@ fn main() -> i32 { return effect(); }
         {"fn f() -> i32 needs [read] { return effect read(); }", "Argument count mismatch for effect request"},
         {"fn f() -> i32 needs [read] { return compute(1); }", "call to 'compute' requires effects"},
         {"fn f() -> i32 { let g = compute; return g(1); }", "call to 'g' requires effects"},
+        {"fn id<T>(value: T) -> T { return value; } "
+         "fn f() -> i32 { let ordinary = id(read); let g = id(compute); return g(ordinary(1)); }",
+         "call to 'g' requires effects"},
         {"fn f() -> i32 { let g = declaration_of(compute); return g(1); }",
          "call to 'g' requires effects"},
         {"fn f() -> i32 { let g: (i32) -> i32 = compute; return g(1); }",
