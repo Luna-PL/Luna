@@ -85,6 +85,10 @@ TypeRef Module::registerType(const TypePtr& type) {
     if (!type) return {};
     if (typeTableSealed)
         throw std::logic_error("cannot register a type after the MoonIR type table is sealed");
+    if (!type->effectRequirements.empty())
+        throw std::logic_error(
+            "open effect requirements cannot enter MoonIR until the type wire "
+            "format and verifier preserve them");
     const auto canonicalTypeValue = luna::types::canonicalType(type);
     const auto id = luna::types::typeId(type);
 

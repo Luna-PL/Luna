@@ -10,35 +10,59 @@
 
 namespace luna::effects {
 
-// Resolved operation identities, never source spellings.  This deliberately
+// Resolved operation identities, never source spellings. A generic operation's
+// type arguments are part of its identity: Read<i32> and Read<string> must
+// never satisfy each other's handler requirements. The frontend supplies
+// canonical TypeIds after instantiation, rather than raw Type pointers.
+struct OperationKey {
+    identity::SymbolId symbol;
+    std::vector<identity::TypeId> typeArguments;
+
+    bool empty() const {
+        if (symbol.empty()) return true;
+        for (const auto& argument : typeArguments)
+            if (argument.empty()) return true;
+        return false;
+    }
+    bool operator==(const OperationKey& other) const {
+        return symbol == other.symbol && typeArguments == other.typeArguments;
+    }
+    bool operator<(const OperationKey& other) const {
+        if (symbol.value != other.symbol.value)
+            return symbol.value < other.symbol.value;
+        return std::lexicographical_compare(
+            typeArguments.begin(), typeArguments.end(),
+            other.typeArguments.begin(), other.typeArguments.end(),
+            [](const auto& a, const auto& b) { return a.value < b.value; });
+    }
+};
+
+// Resolved operation instances, never source spellings. This deliberately
 // lives below the frontend: both source types and a verifier can use the same
 // binding rule without consulting an AST or a symbol table.
 class Requirements {
 public:
     Requirements() = default;
-    Requirements(std::initializer_list<identity::SymbolId> operations)
-        : Requirements(std::vector<identity::SymbolId>(operations)) {}
-    explicit Requirements(std::vector<identity::SymbolId> operations)
+    Requirements(std::initializer_list<OperationKey> operations)
+        : Requirements(std::vector<OperationKey>(operations)) {}
+    explicit Requirements(std::vector<OperationKey> operations)
         : mOperations(std::move(operations)) {
         std::sort(mOperations.begin(), mOperations.end(),
-                  [](const auto& a, const auto& b) { return a.value < b.value; });
+                  [](const auto& a, const auto& b) { return a < b; });
         mOperations.erase(std::unique(mOperations.begin(), mOperations.end(),
-                                      [](const auto& a, const auto& b) {
-                                          return a.value == b.value;
-                                      }), mOperations.end());
+                                      [](const auto& a, const auto& b) { return a == b; }),
+                          mOperations.end());
     }
 
-    const std::vector<identity::SymbolId>& operations() const { return mOperations; }
+    const std::vector<OperationKey>& operations() const { return mOperations; }
     bool empty() const { return mOperations.empty(); }
-    bool contains(const identity::SymbolId& id) const {
+    bool contains(const OperationKey& id) const {
         return std::binary_search(mOperations.begin(), mOperations.end(), id,
-                                  [](const auto& a, const auto& b) {
-                                      return a.value < b.value;
-                                  });
+                                  [](const auto& a, const auto& b) { return a < b; });
     }
 
     Requirements difference(const Requirements& handled) const {
-        std::vector<identity::SymbolId> remaining;
+        std::vector<OperationKey> remaining;
         for (const auto& id : mOperations)
             if (!handled.contains(id)) remaining.push_back(id);
         return Requirements(std::move(remaining));
@@ -51,7 +75,7 @@ public:
     }
 
     Requirements intersect(const Requirements& other) const {
-        std::vector<identity::SymbolId> overlap;
+        std::vector<OperationKey> overlap;
         for (const auto& id : mOperations)
             if (other.contains(id)) overlap.push_back(id);
         return Requirements(std::move(overlap));
@@ -62,7 +86,7 @@ public:
     }
 
 private:
-    std::vector<identity::SymbolId> mOperations;
+    std::vector<OperationKey> mOperations;
 };
 
 struct EnvironmentContract {
@@ -84,7 +108,7 @@ struct BindResult {
     Requirements remaining;
     Requirements bound;
     BindError error = BindError::None;
-    identity::SymbolId conflictingOperation;
+    OperationKey conflictingOperation;
     explicit operator bool() const { return error == BindError::None; }
 };
 

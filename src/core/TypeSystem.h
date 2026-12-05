@@ -3,6 +3,7 @@
 // Canonical, target-independent type model shared by frontend and MoonIR.
 
 #include "TypeIdentity.h"
+#include "EffectRequirements.h"
 #include "Ownership.h"
 #include "SysMeta.h"
 
@@ -105,6 +106,10 @@ struct Type {
     bool isMutable = false;       // for Reference
     TypeVec paramTypes;          // for Function/Closure params
     TypePtr returnType;          // for Function/Closure return
+    // Experimental open operation demands. Empty on the 0.3 source surface.
+    // Any nonempty set must be serialized and reverified before effectful
+    // function types can be emitted into Moon Container artifacts.
+    luna::effects::Requirements effectRequirements;
     // Callable ownership is part of its language-level shape. A backend may
     // erase this from the machine ABI only after MoonIR verification.
     std::vector<luna::ownership::Contract> paramContracts;
@@ -298,7 +303,8 @@ struct Type {
     static TypePtr makeFunction(
         TypeVec params, TypePtr ret,
         std::vector<luna::ownership::Contract> contracts = {},
-        luna::ownership::Contract resultContract = {}) {
+        luna::ownership::Contract resultContract = {},
+        luna::effects::Requirements needs = {}) {
         auto t = std::make_shared<Type>();
         t->kind = TypeKind::Function;
         t->paramTypes = std::move(params);
@@ -307,6 +313,7 @@ struct Type {
         if (t->paramContracts.empty())
             t->paramContracts.resize(t->paramTypes.size());
         t->returnContract = resultContract;
+        t->effectRequirements = std::move(needs);
         t->sysmeta.resource.parameters = t->paramContracts;
         t->sysmeta.resource.result = t->returnContract;
         return t;
@@ -315,7 +322,8 @@ struct Type {
         TypeVec params, TypePtr ret,
         std::vector<luna::ownership::Contract> contracts = {},
         luna::ownership::Contract resultContract = {},
-        std::vector<TypeField> captures = {}) {
+        std::vector<TypeField> captures = {},
+        luna::effects::Requirements needs = {}) {
         std::sort(captures.begin(), captures.end(),
                   [](const TypeField& lhs, const TypeField& rhs) {
                       return lhs.name < rhs.name;
@@ -328,6 +336,7 @@ struct Type {
         if (t->paramContracts.empty())
             t->paramContracts.resize(t->paramTypes.size());
         t->returnContract = resultContract;
+        t->effectRequirements = std::move(needs);
         t->capturedFields = std::move(captures);
         t->sysmeta.resource.parameters = t->paramContracts;
         t->sysmeta.resource.result = t->returnContract;
