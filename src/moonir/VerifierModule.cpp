@@ -197,6 +197,14 @@ bool Verifier::verify(const Module& module) {
             error({}, "type table entry has no stable TypeId");
             continue;
         }
+        if (!type.effectRequirements.empty() &&
+            type.kind != TypeKind::Function && type.kind != TypeKind::Closure)
+            error({}, "non-callable type '" + type.id.value +
+                      "' has open effect requirements");
+        for (const auto& operation : type.effectRequirements.operations())
+            if (operation.empty())
+                error({}, "type '" + type.id.value +
+                          "' has an unresolved effect operation");
         if (!mVerifiedTypeIds.insert(type.id.value).second)
             error({}, "duplicate or colliding TypeId '" + type.id.value + "'");
         if (luna::types::typeIdFromCanonical(type.canonicalType) != type.id)

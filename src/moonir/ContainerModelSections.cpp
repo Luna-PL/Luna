@@ -509,6 +509,11 @@ bool ContainerModelCodec::encodeTypes(
         ? TypeKind::Unknown : TypeKind::RuntimeFragmentRef;
     std::string previousId;
     for (const auto& type : module.typeTable) {
+        if (!type.effectRequirements.empty()) {
+            error = "Moon Container type wire cannot encode open effect requirements";
+            output.clear();
+            return false;
+        }
         if (static_cast<uint32_t>(type.kind) >
             static_cast<uint32_t>(maximumKind)) {
             error = "Moon Container RuntimeFragmentRef or unknown type kind is not supported by the wire type ABI";

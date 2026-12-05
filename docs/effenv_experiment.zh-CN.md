@@ -101,8 +101,10 @@ g(a) // 编译期可知缺少 Log 时拒绝；不先运行一部分 f
 `tests/effect_requirements_test.cpp` 覆盖部分绑定、补齐后调用、handler 自身
 开放需求、泛型实例不混淆、函数与闭包类型身份和上述拒绝路径。`TypeSystem`
 的 Function/Closure 类型已可保存开放需求，`TypeRelations` 对非空需求纳入
-TypeId/ShapeId；空需求保留旧 0.3 身份。MoonIR 尚无相应 wire 字段，
-`Module::registerType` 暂时拒绝非空需求，避免跨容器丢失安全信息。
+TypeId/ShapeId；空需求保留旧 0.3 身份。封存的 MoonIR `TypeRecord`
+已保留需求，`TypeMaterializer` 可重建，Verifier 会拒绝非 callable 或空操作身份。
+0.3/0.4 Moon Container wire 尚无相应字段，编码器明确拒绝非空需求，避免跨容器
+静默丢失安全信息；未来须设计新版本、解码验证和兼容策略。
 该测试可用 C++17 编译器单独运行；CMake/CTest
 也已注册，但完整 Luna 构建仍依赖 LLVM 20–22。
 

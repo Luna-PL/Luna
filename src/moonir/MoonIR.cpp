@@ -85,10 +85,14 @@ TypeRef Module::registerType(const TypePtr& type) {
     if (!type) return {};
     if (typeTableSealed)
         throw std::logic_error("cannot register a type after the MoonIR type table is sealed");
-    if (!type->effectRequirements.empty())
+    if (!type->effectRequirements.empty() &&
+        type->kind != TypeKind::Function && type->kind != TypeKind::Closure)
         throw std::logic_error(
-            "open effect requirements cannot enter MoonIR until the type wire "
-            "format and verifier preserve them");
+            "open effect requirements belong only to callable types");
+    for (const auto& operation : type->effectRequirements.operations())
+        if (operation.empty())
+            throw std::logic_error(
+                "unresolved effect operation cannot enter MoonIR");
     const auto canonicalTypeValue = luna::types::canonicalType(type);
     const auto id = luna::types::typeId(type);
 
@@ -116,6 +120,7 @@ TypeRef Module::registerType(const TypePtr& type) {
     record.parameterContracts = type->paramContracts;
     record.returnContract = type->returnContract;
     record.iteratorMode = type->iteratorMode;
+    record.effectRequirements = type->effectRequirements;
     record.inferenceId = type->inferenceId;
     record.canonicalType = canonicalTypeValue;
     record.canonicalShape = luna::types::canonicalShape(type);
@@ -557,6 +562,7 @@ TypePtr TypeMaterializer::materialize(const TypeRef& reference) {
     result->returnContract = record->returnContract;
     result->sysmeta = record->sysmeta;
     result->iteratorMode = record->iteratorMode;
+    result->effectRequirements = record->effectRequirements;
     result->inferenceId = record->inferenceId;
 
     result->inner = materialize(record->innerTypeId);

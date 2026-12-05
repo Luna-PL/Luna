@@ -194,6 +194,32 @@ int main(int argc, char* argv[]) {
         return fail("manifest encoder accepted invalid UTF-8");
 
     auto i32 = Type::makePrimitive(TypeKind::I32);
+    // Effectful callable identities survive the frozen in-memory graph, but
+    // must not be silently erased by the existing 0.3/0.4 wire codec.
+    moon::Module effectModule;
+    const luna::effects::OperationKey readOperation{
+        luna::identity::SymbolId{"symbol:read"},
+        {luna::types::typeId(i32)}};
+    const auto effectfulFunction = Type::makeFunction(
+        {}, i32, {}, {}, {readOperation});
+    const auto effectTypeId = effectModule.registerType(effectfulFunction);
+    effectModule.sealTypeTable();
+    moon::TypeMaterializer effectMaterializer(effectModule);
+    const auto restoredEffect = effectMaterializer.materialize(effectTypeId);
+    if (!restoredEffect ||
+        !(restoredEffect->effectRequirements ==
+            luna::effects::Requirements{{readOperation}}) ||
+        luna::types::typeId(restoredEffect) != effectTypeId)
+        return fail("frozen callable lost its open effect requirements");
+    std::vector<uint8_t> forbiddenEffectBytes;
+    for (uint32_t version : {moon::FormatMinor, moon::RefWireFormatMinor}) {
+        if (moon::ContainerModelCodec::encodeTypes(
+                effectModule, forbiddenEffectBytes, error, {}, version) ||
+            !forbiddenEffectBytes.empty() ||
+            error.find("open effect requirements") == std::string::npos)
+            return fail("legacy Moon Container encoded an effectful callable");
+    }
+
     auto boolean = Type::makePrimitive(TypeKind::Bool);
     auto string = Type::makePrimitive(TypeKind::String);
     auto pair = Type::makeRecord({{"left", i32}, {"right", string}});
