@@ -537,6 +537,7 @@ install 或 release 边界。一个新测试若只需加入现有矩阵，应扩
 - `docs/file_guide.md`
 - `docs/file_guide.zh-CN.md`
 - `docs/fragments.md`
+- `docs/effenv_experiment.zh-CN.md`
 - `docs/fragments.zh-CN.md`
 - `docs/getting_started.en.md`
 - `docs/getting_started.md`
@@ -653,6 +654,7 @@ install 或 release 边界。一个新测试若只需加入现有矩阵，应扩
 - `src/core/Ownership.h`
 - `src/core/SysMeta.h`
 - `src/core/StableIdentity.h`
+- `src/core/EffectRequirements.h`
 - `src/core/TypeIdentity.h`
 - `src/core/TypeLayout.cpp`
 - `src/core/TypeLayout.h`
@@ -752,6 +754,7 @@ install 或 release 边界。一个新测试若只需加入现有矩阵，应扩
 - `src/package/PackageManager.h`
 - `src/parser/AST.h`
 - `src/parser/Parser.cpp`
+- `src/parser/ParserEffects.cpp`
 - `src/parser/ParserExpressions.cpp`
 - `src/parser/Parser.h`
 - `src/parser/ParserStatements.cpp`
@@ -782,6 +785,7 @@ install 或 release 边界。一个新测试若只需加入现有矩阵，应扩
 - `src/sema/BodyAnalyzerStatements.cpp`
 - `src/sema/BodyAnalyzerPatterns.cpp`
 - `src/sema/BodyAnalyzerClosures.cpp`
+- `src/sema/BodyAnalyzerEffects.cpp`
 - `src/sema/CompileTimeEvaluator.cpp`
 - `src/sema/CompileTimeEvaluator.h`
 - `src/sema/CompileTimeConstEvaluator.cpp`
@@ -842,6 +846,10 @@ install 或 release 边界。一个新测试若只需加入现有矩阵，应扩
 - `tests/aot_runtime_boundary.cmake`
 - `tests/analysis_protocol.cmake`
 - `tests/analysis_snapshot_test.cpp`
+- `tests/effect_requirements_test.cpp`
+- `tests/effenv_one_shot.cmake`
+- `tests/fixtures/effenv_forwarding.luna`
+- `tests/fixtures/effenv_one_shot.luna`
 - `tests/aot_package_fixture.cmake`
 - `tests/benchmark_package_smoke.cmake`
 - `tests/builtin_types_test.cpp`

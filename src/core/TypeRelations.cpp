@@ -19,6 +19,19 @@ void appendPart(std::string& output, const std::string& part) {
     output += ';';
 }
 
+void appendEffectRequirements(std::string& output,
+                              const luna::effects::Requirements& needs) {
+    if (needs.empty()) return; // Preserve 0.3 identities for existing types.
+    appendPart(output, "open-effect-requirements");
+    appendPart(output, std::to_string(needs.operations().size()));
+    for (const auto& operation : needs.operations()) {
+        appendPart(output, operation.symbol.value);
+        appendPart(output, std::to_string(operation.typeArguments.size()));
+        for (const auto& argument : operation.typeArguments)
+            appendPart(output, argument.value);
+    }
+}
+
 uint64_t stableHash(const std::string& value) {
     uint64_t hash = 1469598103934665603ULL;
     for (unsigned char byte : value) {
@@ -174,6 +187,8 @@ std::string canonicalShapeImpl(
         case TypeKind::Slot:
         case TypeKind::Fragment:
         case TypeKind::Closure:
+            if (type->kind == TypeKind::Function || type->kind == TypeKind::Closure)
+                appendEffectRequirements(result, type->effectRequirements);
             for (size_t index = 0; index < type->paramTypes.size(); ++index) {
                 const luna::ownership::Contract contract = index < type->paramContracts.size()
                     ? type->paramContracts[index] : luna::ownership::Contract{};
@@ -185,6 +200,7 @@ std::string canonicalShapeImpl(
             appendPart(result, std::string(luna::ownership::usageName(type->returnContract.usage)));
             appendType(type->returnType);
             if (type->kind == TypeKind::Closure) {
+                if (type->isOnceClosure) appendPart(result, "once");
                 for (const auto& field : type->capturedFields) {
                     appendPart(result, field.name);
                     appendType(field.type);
@@ -251,6 +267,7 @@ std::string canonicalIdentityImpl(const TypePtr& type) {
     // composite's children so nominal TypeIds propagate into the parent.
     if (type->kind == TypeKind::Function ||
         type->kind == TypeKind::Closure) {
+        appendEffectRequirements(result, type->effectRequirements);
         for (size_t index = 0; index < type->paramTypes.size(); ++index) {
             const luna::ownership::Contract contract =
                 index < type->paramContracts.size()
@@ -265,6 +282,7 @@ std::string canonicalIdentityImpl(const TypePtr& type) {
             type->returnContract.usage)));
         appendPart(result, canonicalIdentityImpl(type->returnType));
         if (type->kind == TypeKind::Closure) {
+            if (type->isOnceClosure) appendPart(result, "once");
             for (const auto& field : type->capturedFields) {
                 appendPart(result, field.name);
                 appendPart(result, canonicalIdentityImpl(field.type));

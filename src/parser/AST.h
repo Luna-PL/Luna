@@ -99,6 +99,8 @@ struct Stmt : ASTNode {};
 
 struct BlockStmt : Stmt {
     std::vector<std::unique_ptr<Stmt>> stmts;
+    // A generated handler body cannot name locals introduced by its computation.
+    std::vector<std::string> hiddenEffectBindings;
 };
 
 struct LetStmt : Stmt {
@@ -333,6 +335,9 @@ struct CallExpr : Expr {
     std::vector<std::unique_ptr<Expr>> args;
     TypeVec typeArgs;
     std::vector<std::unique_ptr<TypeAST>> typeArgASTs;
+    // A request uses the declaration's signature without invoking its body.
+    bool isEffectRequest = false;
+    std::optional<luna::effects::OperationKey> resolvedEffectOperation;
     // Semantic analysis writes the hygienic symbol selected by metadata or
     // generic instantiation.
     std::string resolvedSymbolName;
@@ -492,12 +497,34 @@ struct LambdaExpr : Expr {
     std::vector<Param> params;
     std::unique_ptr<TypeAST> returnType; // nullptr = auto-infer
     std::unique_ptr<BlockStmt> body;
+    bool isOnce = false;
+    // Present on a suspended computation. Its prefix owners remain live
+    // even when the computation after the request does not read them.
+    std::optional<std::vector<std::string>> effectPrefixBindings;
     // Set during sema (closure analysis)
     TypePtr closureType;
     std::vector<std::string> captures;
     // Synthetic environment parameter name; non-empty only for capturing
     // lambdas (C016 CL007).
     std::string envParamName;
+};
+
+// Sema elaborates a handler into the inherited checked CallExpr. The
+// operation and the suspension point remain distinct until resolution.
+struct HandledEffectExpr : CallExpr {
+    std::unique_ptr<IdentifierExpr> operation;
+    std::vector<std::string> parameterNames;
+    std::string continuationName;
+    std::unique_ptr<TypeAST> answerType;
+    std::unique_ptr<BlockStmt> handler;
+    std::unique_ptr<BlockStmt> computation;
+};
+
+// A parser-only staging expression. The containing block expands it into
+// a value binding followed by an affine thunk before semantic analysis.
+struct EffectResumeInitializer : Expr {
+    std::string continuationName;
+    std::unique_ptr<Expr> value;
 };
 
 struct AssignExpr : Expr {
@@ -591,6 +618,11 @@ struct FunctionDecl : Decl {
     bool returnsLinear = false;
     luna::ownership::Usage returnUsage = luna::ownership::Usage::Copy;
     TypePtr inferredReturnType; // Filled when return type is omitted/auto.
+    std::vector<std::unique_ptr<IdentifierExpr>> effectNeeds;
+    luna::effects::Requirements effectRequirements;
+    // This private tail-only forwarder was specialized into a handled
+    // request. Its open function ABI cannot be emitted or referenced.
+    bool effectForwarderSpecialized = false;
     std::vector<WhereClause> whereClauses;
     std::unique_ptr<BlockStmt> body;
     bool isTemplateInstance = false;

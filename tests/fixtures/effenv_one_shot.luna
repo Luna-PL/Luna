@@ -1,0 +1,135 @@
+struct Marker {
+    value: i32;
+}
+
+impl Drop for Marker {
+    fn drop(state: &mut Marker) -> unit { print(state.value); }
+}
+
+fn operation(value: i32) -> i32 {
+    print(999);
+    return value;
+}
+
+fn trace(value: i32) -> i32 {
+    print(value);
+    return value;
+}
+
+fn resumed() -> i32 {
+    let resource = new Marker(15);
+    return with handler operation(arg, k) -> i32 {
+        print(arg + 1);
+        let pending = resume(k, trace(12));
+        print(13);
+        let result = pending();
+        print(16);
+        return result;
+    } {
+        let answer = effect operation(trace(10));
+        print(14);
+        return answer + resource.value;
+    };
+}
+
+fn aborted() -> i32 {
+    let resource = new Marker(21);
+    return with handler operation(arg, k) -> i32 {
+        print(arg);
+        abort(k);
+        print(22);
+        return 2;
+    } {
+        let answer = effect operation(20);
+        print(999);
+        return answer + resource.value;
+    };
+}
+
+fn dropped() -> i32 {
+    let resource = new Marker(33);
+    return with handler operation(arg, k) -> i32 {
+        let pending = resume(k, trace(arg));
+        print(32);
+        return 3;
+    } {
+        let answer = effect operation(31);
+        print(999);
+        return answer + resource.value;
+    };
+}
+
+fn failed(value: i32) -> Result<i32, i32> { return Err(value); }
+
+fn resumed_failure() -> Result<i32, i32> {
+    let resource = new Marker(42);
+    return with handler operation(arg, k) -> Result<i32, i32> {
+        let pending = resume(k, arg);
+        print(40);
+        return pending();
+    } {
+        let answer = effect operation(43);
+        print(41);
+        let value = failed(answer)?;
+        return Ok(value + resource.value);
+    };
+}
+
+fn without_captures() -> i32 {
+    return with handler operation(arg, k) -> i32 {
+        let pending = resume(k, arg);
+        return pending();
+    } {
+        let value = effect operation(50);
+        return value;
+    };
+}
+
+fn prefix(mode: i32) -> i32 {
+    return with handler operation(arg, k) -> i32 {
+        if arg == 63 {
+            let pending = resume(k, arg);
+            print(64);
+            return pending();
+        }
+        abort(k);
+        print(67);
+        return 300;
+    } {
+        let state = new Marker(65);
+        if mode == 0 {
+            print(60);
+            return 100;
+        }
+        let key = trace(61 + mode);
+        let answer = effect operation(key + 1);
+        print(66);
+        return key + answer;
+    };
+}
+
+fn prefix_failure() -> Result<i32, i32> {
+    return with handler operation(arg, k) -> Result<i32, i32> {
+        print(999);
+        let pending = resume(k, arg);
+        return pending();
+    } {
+        let state = new Marker(70);
+        let key = failed(71)?;
+        let answer = effect operation(key);
+        return Ok(answer);
+    };
+}
+
+fn main() -> i32 {
+    print(resumed());
+    print(aborted());
+    print(dropped());
+    print(unwrap_err(resumed_failure()));
+    print(without_captures());
+    print(prefix(0));
+    print(prefix(1));
+    print(prefix(2));
+    print(unwrap_err(prefix_failure()));
+    return 0;
+}

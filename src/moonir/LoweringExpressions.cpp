@@ -86,6 +86,10 @@ std::unique_ptr<moon::Expr> LunaLowerer::lowerExpr(const ::Expr* expression) {
             value->type = typeRef(TyBool);
         result = std::move(value);
     } else if (auto* call = dynamic_cast<const ::CallExpr*>(expression)) {
+        if (call->isEffectRequest) {
+            error(call, "effect requests are supported only by frontend analysis");
+            return nullptr;
+        }
         if (const auto* callee = dynamic_cast<const ::IdentifierExpr*>(
                 call->callee.get());
             callee && callee->name == "declaration_id" &&
@@ -400,7 +404,7 @@ std::unique_ptr<moon::Expr> LunaLowerer::lowerExpr(const ::Expr* expression) {
         value->type = value->closureType;
         value->captures = lambda->captures;
         value->envParamName = lambda->envParamName;
-        if (lambda->captures.empty()) {
+        if (lambda->envParamName.empty()) {
             result = std::move(value);
         } else {
             auto closure = std::make_unique<moon::MakeClosureExpr>();

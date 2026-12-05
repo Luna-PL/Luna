@@ -28,7 +28,8 @@ private:
                                                     bool isExtern = false,
                                                     std::string abi = "",
                                                     bool isConstexpr = false,
-                                                    bool isKernel = false);
+                                                    bool isKernel = false,
+                                                    bool isModuleFunction = false);
     std::unique_ptr<StructDecl> parseStructDecl();
     std::unique_ptr<EnumDecl> parseEnumDecl();
     std::unique_ptr<FragmentDecl> parseFragmentDecl();
@@ -49,6 +50,11 @@ private:
     std::unique_ptr<Stmt> parseForStmt();
     std::unique_ptr<Stmt> parseFreeStmt();
     std::unique_ptr<Stmt> parseResumeStmt();
+    std::unique_ptr<Stmt> parseEffectAbort();
+    std::unique_ptr<Expr> parseEffectResumeInitializer();
+    void appendBlockStatement(BlockStmt& block, std::unique_ptr<Stmt> statement);
+    void parseContinuationOperand();
+    std::string freshEffectLocal();
     std::unique_ptr<Stmt> parseAwaitStmt();
     std::unique_ptr<Stmt> parseApplyStmt();
     std::unique_ptr<Stmt> parseNamedSlotInvokeStmt();
@@ -73,6 +79,7 @@ private:
     std::unique_ptr<RecordLiteralExpr> parseRecordLiteral(
         std::unique_ptr<TypeAST> targetType = nullptr);
     std::unique_ptr<Expr> parseIfExpr();
+    std::unique_ptr<Expr> parseHandledEffect();
     std::unique_ptr<Expr> parseLambda();
     std::unique_ptr<Expr> parseLaunchExpr();
     std::unique_ptr<SelectExpr> parseSelectExpr(
@@ -111,5 +118,9 @@ private:
     std::string mSource;
     std::vector<diagnostic::Diagnostic> mErrors;
     bool mStopBeforeBlockBrace = false;
+    bool mParsingEffectBoundary = false;
+    size_t mNextEffectLocal = 0;
+    std::string mContinuationBinder;
+    std::string mContinuationLocal;
     luna::ownership::Usage mUsageDefault = luna::ownership::Usage::Copy;
 };

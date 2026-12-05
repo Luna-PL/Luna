@@ -233,7 +233,8 @@ TypePtr CompileTimeEvaluator::analyzeDeclarationReflectionCall(
             TypePtr callable = Type::makeFunction(
                 std::move(parameters), mContext.resolved(candidate->inferredReturnType),
                 std::move(contracts),
-                {luna::ownership::Relation::Owned, candidate->returnUsage});
+                {luna::ownership::Relation::Owned, candidate->returnUsage},
+                candidate->effectRequirements);
             if (requested && !luna::types::sameType(requested, callable))
                 continue;
             if (selected) {

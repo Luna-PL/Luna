@@ -56,6 +56,8 @@ luna::ownership::Usage BodyAnalyzer::finalizeBindingUsage(
 }
 
 void BodyAnalyzer::analyzeFunction(FunctionDecl* decl) {
+    const auto* savedEffectFunction = mEffectFunction;
+    mEffectFunction = nullptr;
     TypePtr savedReturn = mContext.mCurrentReturnType;
     bool savedInFunction = mContext.mInFunction;
     bool savedInKernel = mContext.mInKernel;
@@ -174,8 +176,10 @@ void BodyAnalyzer::analyzeFunction(FunctionDecl* decl) {
     }
 
     if (decl->body) {
+        mEffectFunction = decl;
         analyzeBlock(decl->body.get(), mContext.mCurrentReturnType);
     }
+    mEffectFunction = savedEffectFunction;
 
     // A function without an explicit return value is a unit-producing
     // declaration. Explicit return statements have already constrained this

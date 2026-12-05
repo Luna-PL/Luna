@@ -34,6 +34,12 @@
 extern "C" void luna_private_ref_drop_probe(int32_t marker);
 #endif
 
+#if defined(__MINGW32__) && defined(__x86_64__)
+// Use the linked toolchain builtin at its native entry point. The backend
+// supplies the frame size in RAX rather than through C-call arguments.
+extern "C" void ___chkstk_ms();
+#endif
+
 namespace {
 
 using LunaJitEntry = int (*)();
@@ -235,6 +241,12 @@ materializeLunaJit(std::unique_ptr<llvm::Module>& module,
 #ifdef _WIN32
     runtimeSymbols[(*jit)->mangleAndIntern("__main")] =
         ExecutorSymbolDef::fromPtr(&lunaJitMingwMain, exported);
+#endif
+#if defined(__MINGW32__) && defined(__x86_64__)
+    // Stack probes first appear during machine lowering, so a lookup in
+    // the LLVM IR module cannot discover this dependency.
+    runtimeSymbols[(*jit)->mangleAndIntern("___chkstk_ms")] =
+        ExecutorSymbolDef::fromPtr(&___chkstk_ms, exported);
 #endif
     if (!runtimeSymbols.empty()) {
         if (auto error =

@@ -209,7 +209,8 @@ TypePtr BodyAnalyzer::analyzeIntrinsicCall(CallExpr* call, IdentifierExpr* id) {
                     mContext.resolved(candidate->inferredReturnType),
                     std::move(contracts),
                     {luna::ownership::Relation::Owned,
-                     candidate->returnUsage});
+                     candidate->returnUsage},
+                     candidate->effectRequirements);
                 if (requested &&
                     !luna::types::sameType(requested, candidateType))
                     continue;
@@ -277,7 +278,8 @@ TypePtr BodyAnalyzer::analyzeIntrinsicCall(CallExpr* call, IdentifierExpr* id) {
                     mContext.resolved(candidate->inferredReturnType),
                     std::move(contracts),
                     {luna::ownership::Relation::Owned,
-                     candidate->returnUsage});
+                     candidate->returnUsage},
+                     candidate->effectRequirements);
                 if (!requested || luna::types::sameType(
                         requested, candidateType))
                     ++expected;

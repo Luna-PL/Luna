@@ -161,7 +161,7 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
     if (isExtern && abi.empty()) abi = "C";
     std::unique_ptr<Decl> decl;
     if (match(TokenKind::Fn))
-        decl = parseFunctionDecl(false, isExtern, abi, isConstexpr, isKernel);
+        decl = parseFunctionDecl(false, isExtern, abi, isConstexpr, isKernel, true);
     else if (match(TokenKind::Slot)) decl = parseSlotDecl();
     else if (match(TokenKind::Fragment))
         // The unified surface has one explicit, single-shot continuation
@@ -348,7 +348,8 @@ std::unique_ptr<FunctionDecl> Parser::parseFunctionDecl(bool isTraitMethod,
                                                          bool isExtern,
                                                          std::string abi,
                                                          bool isConstexpr,
-                                                         bool isKernel) {
+                                                         bool isKernel,
+                                                         bool isModuleFunction) {
     auto decl = std::make_unique<FunctionDecl>();
     decl->isExtern = isExtern;
     decl->isConstexpr = isConstexpr;
@@ -382,6 +383,27 @@ std::unique_ptr<FunctionDecl> Parser::parseFunctionDecl(bool isTraitMethod,
             : (dynamic_cast<AffineTypeAST*>(decl->returnType.get())
                 ? luna::ownership::Usage::Affine
                 : luna::ownership::Usage::Copy);
+    }
+
+    if (check(TokenKind::Identifier) && peek().lexeme == "needs") {
+        const auto start = advance();
+        if (!isModuleFunction)
+            addErrorAt(start, "effect requirements are only supported on module functions");
+        consume(TokenKind::LBracket, "Expected '[' after 'needs'");
+        do {
+            const auto location = peek();
+            std::string name;
+            if (!parseQualifiedName(name)) {
+                addError("Expected an operation name in 'needs'");
+                break;
+            }
+            auto operation = std::make_unique<IdentifierExpr>(std::move(name));
+            operation->sourcePath = mSourceName;
+            operation->line = location.line;
+            operation->col = location.col;
+            decl->effectNeeds.push_back(std::move(operation));
+        } while (match(TokenKind::Comma));
+        consume(TokenKind::RBracket, "Expected ']' after effect requirements");
     }
 
     if (isExtern && match(TokenKind::As)) {

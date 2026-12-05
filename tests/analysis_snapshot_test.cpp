@@ -2,7 +2,9 @@
 
 #include "lexer/Lexer.h"
 #include "parser/AST.h"
+#include "selector/Selector.h"
 #include "sema/PredefinedTypes.h"
+#include "sema/SemanticAnalysisSupport.h"
 #include "sema/SymbolTable.h"
 
 #include <algorithm>
@@ -17,6 +19,281 @@ bool expect(bool condition, const char* message) {
     if (condition) return true;
     std::cerr << message << '\n';
     return false;
+}
+
+bool checkEffectRequests(const std::string& modulePath) {
+    using luna::tooling::AnalysisSnapshot;
+    const std::string application = R"luna(
+package org.luna.module_headers;
+module application;
+
+fn answer(value: i32) -> i32 { return value + 1; }
+fn ordinary() -> i32 { return answer(0); }
+fn relay(value: i32) -> i32 needs [math::integer::answer, answer] {
+    let next = compute;
+    return next(value);
+}
+fn compute(value: i32) -> i32 needs [answer, math::integer::answer] {
+    effect answer(value);
+    return effect math::integer::answer(value);
+}
+fn main() -> i32 { return ordinary(); }
+)luna";
+    auto snapshot = AnalysisSnapshot::analyzePathWithOverlays(modulePath, {
+        {modulePath + "/01_math.luna", R"luna(
+package org.luna.module_headers;
+module math::integer;
+export fn answer(value: i32) -> i32 { return value; }
+)luna"},
+        {modulePath + "/02_main.luna", application},
+    });
+    if (!snapshot.success()) {
+        for (const auto& error : snapshot.errors()) std::cerr << diagnostic::render(error) << '\n';
+        return false;
+    }
+    const auto find = [&](const std::string& module, const std::string& name)
+        -> const FunctionDecl* {
+        for (const auto& declaration : snapshot.program()->declarations) {
+            const auto* function = dynamic_cast<const FunctionDecl*>(declaration.get());
+            if (function && function->modulePath == module && function->name == name)
+                return function;
+        }
+        return nullptr;
+    };
+    const auto* compute = find("application", "compute");
+    const auto* relay = find("application", "relay");
+    const auto* ordinary = find("application", "ordinary");
+    const auto* catalog = snapshot.symbolCatalog();
+    if (!expect(compute && relay && ordinary && catalog && catalog->valid(),
+                "effect fixture omitted a declaration or catalog"))
+        return false;
+    const auto* first = dynamic_cast<const ExprStmt*>(compute->body->stmts[0].get());
+    const auto* last = dynamic_cast<const ReturnStmt*>(compute->body->stmts[1].get());
+    const auto* normal = dynamic_cast<const ReturnStmt*>(ordinary->body->stmts[0].get());
+    const auto* local = first ? dynamic_cast<const CallExpr*>(first->expr.get()) : nullptr;
+    const auto* qualified = last ? dynamic_cast<const CallExpr*>(last->value.get()) : nullptr;
+    const auto* call = normal ? dynamic_cast<const CallExpr*>(normal->value.get()) : nullptr;
+    if (!expect(local && qualified && call &&
+                local->isEffectRequest && qualified->isEffectRequest &&
+                local->resolvedEffectOperation && qualified->resolvedEffectOperation &&
+                !(*local->resolvedEffectOperation == *qualified->resolvedEffectOperation) &&
+                !call->isEffectRequest && !call->resolvedEffectOperation,
+                "requests must distinguish nominal operations and ordinary calls"))
+        return false;
+    const luna::effects::Requirements needs{
+        *local->resolvedEffectOperation, *qualified->resolvedEffectOperation};
+    if (!expect(compute->effectRequirements == needs && relay->effectRequirements == needs,
+                "reordered needs did not match resolved requests and the forwarded contract"))
+        return false;
+    for (const auto& operation : needs.operations()) {
+        if (!expect(catalog->find(operation.symbol) != nullptr,
+                    "request identity did not match a catalog symbol"))
+            return false;
+    }
+    const auto* projected = catalog->findDeclaration(
+        functionDeclarationIdentity(snapshot.program(), relay));
+    if (!expect(projected && projected->type->effectRequirements == needs,
+                "catalog projection lost the open callable requirements"))
+        return false;
+
+    const std::string operations = R"luna(
+fn read(value: i32) -> i32 { return value; }
+fn log(value: i32) -> i32 { return value; }
+fn compute(value: i32) -> i32 needs [read, log] { return effect read(value); }
+)luna";
+    auto signatureOnly = AnalysisSnapshot::analyzeSource(R"luna(
+fn other() -> i32 { return 8; }
+fn operation() -> i32 needs [other] { return effect other(); }
+fn request_only() -> i32 needs [operation] { return effect operation(); }
+fn ordinary_call() -> i32 needs [other] { return operation(); }
+fn identity<T>(value: T) -> T { return value; }
+fn forwarded_call() -> i32 needs [other] { let f = identity(operation); return f(); }
+fn closed_call() -> i32 { let f = identity(other); return f(); }
+fn consume(affine text: string) -> i32 { return 1; }
+fn request_move() -> i32 needs [consume] {
+    let text = "x";
+    return effect consume(move text);
+}
+fn effect() -> i32 { return 0; }
+fn main() -> i32 { return effect(); }
+)luna", "effect_signatures.luna");
+    if (!signatureOnly.success()) {
+        for (const auto& error : signatureOnly.errors())
+            std::cerr << diagnostic::render(error) << '\n';
+        return false;
+    }
+
+    const std::pair<const char*, const char*> rejected[] = {
+        {"fn f() -> i32 { return effect read(1); }", "effect request 'read' is missing"},
+        {"fn f() -> i32 needs [log] { return effect read(1); }", "effect request 'read' is missing"},
+        {"fn f() -> i32 needs [read] { return effect read(true); }", "of effect request 'read'"},
+        {"fn f() -> bool needs [read] { return effect read(1); }", "Type constraint failed"},
+        {"fn f() -> i32 needs [read] { return effect read(); }", "Argument count mismatch for effect request"},
+        {"fn f() -> i32 needs [read] { return compute(1); }", "call to 'compute' requires effects"},
+        {"fn f() -> i32 { let g = compute; return g(1); }", "call to 'g' requires effects"},
+        {"fn id<T>(value: T) -> T { return value; } "
+         "fn f() -> i32 { let ordinary = id(read); let g = id(compute); return g(ordinary(1)); }",
+         "call to 'g' requires effects"},
+        {"fn f() -> i32 { let g = declaration_of(compute); return g(1); }",
+         "call to 'g' requires effects"},
+        {"fn f() -> i32 { let g: (i32) -> i32 = compute; return g(1); }",
+         "callable effect requirements differ"},
+        {"fn f() -> i32 needs [read] { let f = fn() -> i32 { return effect read(1); }; return 0; }",
+         "effect request 'read' is missing"},
+        {"fn f() -> i32 needs [read, read] { return 0; }", "duplicate effect requirement 'read'"},
+        {"fn f() -> i32 needs [absent] { return 0; }", "operation 'absent' must name a unique module function"},
+        {"fn f() -> i32 needs [read] { let read = log; return effect read(1); }",
+         "operation 'read' must name a unique module function"},
+        {"fn op<T>(value: T) -> T { return value; } fn f() -> i32 needs [op] { return 0; }",
+         "operation 'op' requires an ordinary non-generic function"},
+        {"constexpr fn f() -> i32 needs [read] { return 0; }", "'needs' requires an ordinary"},
+        {"constexpr fn f() -> i32 { return effect read(1); }", "effect request 'read' is missing"},
+        {"fn main() -> i32 needs [read] { return effect read(1); }", "'needs' requires an ordinary"},
+        {"fn clone(affine text: string) -> i32 { return 1; } "
+         "fn f() -> i32 needs [clone] { let text = \"x\"; return effect clone(text); }",
+         "must be moved explicitly when passed to an owning call"},
+    };
+    for (const auto& [source, expected] : rejected) {
+        auto invalid = AnalysisSnapshot::analyzeSource(operations + source, "effect_requests.luna");
+        const auto hasExpectedError = [message = expected](const auto& error) {
+            return error.message.find(message) != std::string::npos;
+        };
+        if (invalid.success() ||
+            std::none_of(invalid.errors().begin(), invalid.errors().end(), hasExpectedError)) {
+            std::cerr << "expected " << expected << " for " << source << '\n';
+            for (const auto& error : invalid.errors()) std::cerr << diagnostic::render(error) << '\n';
+            return false;
+        }
+    }
+    return true;
+}
+
+bool checkInlineEffectRejections() {
+    using luna::tooling::AnalysisSnapshot;
+    struct Case {
+        const char* handler;
+        const char* computation;
+        const char* diagnostic;
+    };
+    const Case cases[] = {
+        {"let thunk = resume(k, arg); thunk(); return thunk();",
+         "let answer = effect operation(1); return answer;", "use after move of 'thunk'"},
+        {"let a = resume(k, arg); let b = resume(k, arg); return a();",
+         "let answer = effect operation(1); return answer;", "closure capture after move"},
+        {"abort(k); abort(k); return arg;",
+         "let answer = effect operation(1); return answer;", "move after move"},
+        {"let thunk = resume(k, arg); abort(k); return thunk();",
+         "let answer = effect operation(1); return answer;", "move after move"},
+        {"let thunk = resume(k, true); return thunk();",
+         "let answer = effect operation(1); return answer;", "bool and i32 are different types"},
+        {"let thunk = resume(k, arg); return move thunk;",
+         "let answer = effect operation(1); return answer;", "closure(...) and i32 are different types"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(true); return answer;", "bool and i32 are different types"},
+        {"abort(k); return arg;",
+         "let answer = effect other(1); return answer;", "does not match the inline handler"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return effect operation(answer);", "missing from"},
+        {"abort(k); return arg;",
+         "let prefix = 1; if prefix == 1 { return effect operation(prefix); } return 0;",
+         "requires a top-level"},
+        {"abort(k); return hidden;",
+         "let hidden = 1; let answer = effect operation(hidden); return answer;",
+         "outside the handler scope"},
+        {"abort(k); return arg;",
+         "let value = 2; let answer = effect operation(value); return answer;",
+         "must not shadow"},
+        {"abort(k); return arg;",
+         "let preloan = borrow value; let answer = effect operation(1); return answer;",
+         "cannot stay live at the effect request"},
+        {"abort(k); return arg;",
+         "let fresh = new State(9); free fresh; let answer = effect operation(1); return answer;",
+         "capture after free"},
+        {"abort(k); return arg;",
+         "let first = new State(9); let second = new State(10); let answer = effect operation(1); return answer;",
+         "at most one affine capture"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + *loan;", "capture of borrowed binding 'loan'"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + left.marker + right.marker;",
+         "at most one affine capture"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + left.marker;",
+         "while an overlapping place is borrowed"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + heap_value;",
+         "unsupported capture 'heap_value'"},
+        {"let thunk = resume(k, arg); return thunk();",
+         "let answer = effect operation(1); if answer == 0 { return answer; }",
+         "on every path"},
+    };
+    for (const auto& item : cases) {
+        const std::string source = R"luna(
+struct State { marker: i32; }
+fn operation(x: i32) -> i32 { return x; }
+fn other(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    let value = 42;
+    let loan = borrow value;
+    let left = new State(13);
+    let left_loan = borrow left;
+    let right = new State(15);
+    let heap_value = new i32(7);
+    return with handler operation(arg, k) -> i32 {
+)luna" + std::string(item.handler) + "} { " + item.computation + " }; }";
+        auto invalid = AnalysisSnapshot::analyzeSource(source, "invalid_inline_handler.luna");
+        if (invalid.success() ||
+            std::none_of(invalid.errors().begin(), invalid.errors().end(),
+                [&](const auto& error) { return error.message.find(item.diagnostic) != std::string::npos; })) {
+            std::cerr << "expected " << item.diagnostic << '\n';
+            for (const auto& error : invalid.errors()) std::cerr << diagnostic::render(error) << '\n';
+            return false;
+        }
+    }
+    return true;
+}
+
+bool checkEffectForwardingRejections() {
+    using luna::tooling::AnalysisSnapshot;
+    const std::pair<const char*, const char*> cases[] = {
+        {"fn forward(x: i32) -> i32 needs [read] { return forward(x); }",
+         "cyclic effect forwarding"},
+        {"fn forward(x: i32) -> i32 needs [read] { let y = effect read(x); return y + 1; }",
+         "only private, single-return functions"},
+        {"fn forward(x: i32) -> i32 needs [read] { return effect read(x + 1); }",
+         "tail arguments must forward parameters"},
+        {"fn forward(x: i32) -> i32 needs [read, other] { return effect read(x); }",
+         "must require exactly the handled operation"},
+        {"export fn forward(x: i32) -> i32 needs [read] { return effect read(x); }",
+         "only private, single-return functions"},
+    };
+    for (const auto& [declaration, expected] : cases) {
+        const std::string source = R"luna(
+module forwarding;
+fn read(x: i32) -> i32 { return x; }
+fn other(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    return with handler read(x, k) -> i32 {
+        abort(k);
+        return x;
+    } {
+        let answer = forwarding::forward(1);
+        return answer;
+    };
+}
+)luna" + std::string(declaration);
+        auto invalid = AnalysisSnapshot::analyzeSource(source, "invalid_forwarding.luna");
+        const auto hasExpectedError = [message = expected](const auto& error) {
+            return error.message.find(message) != std::string::npos;
+        };
+        if (invalid.success() ||
+            std::none_of(invalid.errors().begin(), invalid.errors().end(), hasExpectedError)) {
+            std::cerr << "expected " << expected << '\n';
+            for (const auto& error : invalid.errors()) std::cerr << diagnostic::render(error) << '\n';
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -641,6 +918,10 @@ int main(int argc, char* argv[]) {
                         "02_main.luna") != std::string::npos,
                 "cross-file call did not resolve to its declaration Symbol ID"))
         return 8;
+
+    if (!checkEffectRequests(multiModulePath) || !checkInlineEffectRejections() ||
+        !checkEffectForwardingRejections())
+        return 1;
 
     const std::string methodPackagePath =
         std::string(argv[1]) + "/tests/fixtures/packages/method_references";

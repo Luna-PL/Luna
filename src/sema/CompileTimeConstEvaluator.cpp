@@ -45,6 +45,7 @@ CompileTimeEvaluator::evaluateConstExpr(Expr* expr,
         return std::nullopt;
     }
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (call->isEffectRequest) return std::nullopt;
         if (call->compileTimeValue) return *call->compileTimeValue;
         auto* callee = dynamic_cast<IdentifierExpr*>(call->callee.get());
         if (!callee) return std::nullopt;
@@ -303,7 +304,7 @@ CompileTimeEvaluator::evaluateConstraintExpr(
     }
     auto* call = dynamic_cast<CallExpr*>(expr);
     auto* callee = call ? dynamic_cast<IdentifierExpr*>(call->callee.get()) : nullptr;
-    if (!call || !callee || !call->args.empty()) return std::nullopt;
+    if (!call || call->isEffectRequest || !callee || !call->args.empty()) return std::nullopt;
 
     const std::string conceptKey = mContext.sourceDeclarationKey(callee->name, false);
     if (mContext.mConcepts.count(conceptKey)) {

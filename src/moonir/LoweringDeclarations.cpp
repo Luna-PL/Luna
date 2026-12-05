@@ -66,6 +66,10 @@ std::unique_ptr<moon::BlockStmt> LunaLowerer::lowerBlock(const ::BlockStmt* bloc
 std::unique_ptr<moon::FunctionDecl> LunaLowerer::lowerFunction(
     const ::FunctionDecl* function) {
     if (!function) return nullptr;
+    if (!function->effectRequirements.empty()) {
+        error(function, "open effect requirements are supported only by frontend analysis");
+        return nullptr;
+    }
     auto result = std::make_unique<moon::FunctionDecl>();
     result->location = locationOf(function);
     result->name = function->name;
@@ -137,7 +141,7 @@ std::unique_ptr<moon::Decl> LunaLowerer::lowerDecl(const ::Decl* declaration) {
         // declaration. Erase its compiler-only function and view types before
         // MoonIR so the zero-cost rule is structural, not merely a backend
         // optimization.
-        if (function->isSelector)
+        if (function->isSelector || function->effectForwarderSpecialized)
             return nullptr;
         return lowerFunction(function);
     }

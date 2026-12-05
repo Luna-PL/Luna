@@ -598,6 +598,15 @@ TypePtr BodyAnalyzer::analyzeStmt(Stmt* stmt, TypePtr expectedReturn) {
 }
 
 TypePtr BodyAnalyzer::analyzeBlock(BlockStmt* block, TypePtr expectedReturn) {
+    const bool hidesEffectBindings = !block->hiddenEffectBindings.empty();
+    if (hidesEffectBindings) {
+        mContext.mSymTable.enterScope();
+        for (const auto& name : block->hiddenEffectBindings) {
+            SymbolInfo hidden;
+            hidden.kind = SymbolKind::HiddenEffectBinding;
+            mContext.mSymTable.define(name, std::move(hidden));
+        }
+    }
     mContext.mSymTable.enterScope();
     mContext.enterConstScope();
     mContext.enterSlotScope();
@@ -607,6 +616,7 @@ TypePtr BodyAnalyzer::analyzeBlock(BlockStmt* block, TypePtr expectedReturn) {
     mContext.mSymTable.exitScope();
     mContext.exitConstScope();
     mContext.exitSlotScope();
+    if (hidesEffectBindings) mContext.mSymTable.exitScope();
     return TyUnit;
 }
 

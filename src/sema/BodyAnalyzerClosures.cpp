@@ -118,7 +118,10 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
         mContext.mCurrentFunctionReturnUsage =
             returnUsage;
         mContext.mSawReturn = false;
+        const auto* savedEffectFunction = mEffectFunction;
+        mEffectFunction = nullptr;
         if (le->body) analyzeBlock(le->body.get(), bodyRet);
+        mEffectFunction = savedEffectFunction;
         if (!mContext.mSawReturn) mContext.constrain(bodyRet, TyUnit, "lambda without a return value");
         mContext.mSymTable.exitScope();
         mContext.mCurrentReturnType = savedReturn;
@@ -130,6 +133,7 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
 
         CaptureFrame frame = std::move(mCaptureFrames.back());
         mCaptureFrames.pop_back();
+        if (le->effectPrefixBindings) checkSuspendedBindings(*le, frame);
         if (!mCaptureFrames.empty()) {
             auto& enclosing = mCaptureFrames.back();
             for (const auto& name : frame.captures) {
@@ -201,9 +205,9 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
         captureFields = std::move(orderedFields);
         if (!captureError) {
             le->captures = captures;
-            le->envParamName = captures.empty()
+            le->envParamName = captures.empty() && !le->isOnce
                 ? "" : "$closure.env";
-            if (captures.empty()) {
+            if (le->envParamName.empty()) {
                 le->closureType = Type::makeFunction(
                     paramTypes, retType, std::move(paramContracts),
                     {luna::ownership::Relation::Owned, returnUsage});
@@ -211,7 +215,7 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
                 le->closureType = Type::makeClosure(
                     paramTypes, retType, std::move(paramContracts),
                     {luna::ownership::Relation::Owned, returnUsage},
-                    std::move(captureFields));
+                    std::move(captureFields), {}, le->isOnce);
             }
         } else {
             le->closureType = Type::makeFunction(

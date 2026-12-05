@@ -273,6 +273,12 @@ add_executable(core-contracts-test
 target_include_directories(core-contracts-test
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+add_executable(effect-requirements-test
+    tests/effect_requirements_test.cpp
+    src/core/TypeRelations.cpp)
+target_include_directories(effect-requirements-test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 add_executable(symbol-catalog-test
     tests/symbol_catalog_test.cpp
     src/core/TypeRelations.cpp
@@ -324,6 +330,7 @@ add_library(luna-frontend OBJECT
     src/lexer/Lexer.cpp
     src/parser/Parser.cpp
     src/parser/ParserExpressions.cpp
+    src/parser/ParserEffects.cpp
     src/parser/ParserStatements.cpp
     src/parser/ParserTypes.cpp
     src/sema/TypeSystem.cpp
@@ -338,6 +345,7 @@ add_library(luna-frontend OBJECT
     src/sema/BodyAnalyzerStatements.cpp
     src/sema/BodyAnalyzerPatterns.cpp
     src/sema/BodyAnalyzerClosures.cpp
+    src/sema/BodyAnalyzerEffects.cpp
     src/sema/CompileTimeConstEvaluator.cpp
     src/sema/CompileTimeEvaluator.cpp
     src/sema/CompileTimeSelectorEvaluator.cpp
@@ -850,6 +858,10 @@ install(DIRECTORY stdlib/ DESTINATION ${CMAKE_INSTALL_DATADIR}/luna/stdlib)
 if(BUILD_TESTING)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     add_test(
+        NAME luna.effect-requirements
+        COMMAND $<TARGET_FILE:effect-requirements-test>
+    )
+    add_test(
         NAME luna.builtin-types
         COMMAND $<TARGET_FILE:builtin-types-test>
     )
@@ -1035,6 +1047,13 @@ if(BUILD_TESTING)
             -DLUNA_EXECUTABLE=$<TARGET_FILE:luna>
             -DLUNA_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/semantic_regressions.cmake
+    )
+    add_test(
+        NAME luna.effenv-one-shot
+        COMMAND ${CMAKE_COMMAND}
+            -DLUNA_EXECUTABLE=$<TARGET_FILE:luna>
+            -DLUNA_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/effenv_one_shot.cmake
     )
     add_test(
         NAME luna.diagnostic-protocol-v1

@@ -33,6 +33,9 @@ private:
         BodyContextAccess::FromIteratorImplementation;
 
     BodyContextAccess mContext;
+    const FunctionDecl* mEffectFunction = nullptr;
+
+    void checkCallEffects(const CallExpr* call, const luna::effects::Requirements& needs);
 
     // Active while analyzing a lambda body. Free-variable references from
     // scopes outside the lambda's own scope are recorded as captures in
@@ -60,6 +63,11 @@ private:
     TypePtr analyzeMatchStmt(MatchStmt* stmt, TypePtr expectedReturn);
     TypePtr analyzeForStmt(ForStmt* stmt, TypePtr expectedReturn);
     TypePtr analyzeLambdaExpr(LambdaExpr* expr);
+    TypePtr analyzeHandledEffect(HandledEffectExpr* expr);
+    bool resolveEffectForwarding(FunctionDecl& operation, FunctionDecl& invocation,
+                                 const CallExpr& call, std::vector<size_t>& argumentPositions,
+                                 std::vector<FunctionDecl*>& forwarders);
+    void checkSuspendedBindings(const LambdaExpr& continuation, CaptureFrame& frame);
     TypePtr analyzeVariantConstructExpr(VariantConstructExpr* expr);
     TypePtr analyzeRecordLiteralExpr(RecordLiteralExpr* expr);
     TypePtr analyzeTryExpr(TryExpr* expr);

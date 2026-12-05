@@ -67,7 +67,10 @@ TypePtr BodyAnalyzer::analyzeExpr(Expr* expr) {
                                       sym->returnType ? sym->returnType : TyUnit,
                                       sym->paramContracts,
                                       {luna::ownership::Relation::Owned,
-                                       sym->returnUsage});
+                                       sym->returnUsage},
+                                      sym->genericDecl
+                                          ? sym->genericDecl->effectRequirements
+                                          : luna::effects::Requirements{});
         }
         return sym->type ? mContext.resolved(sym->type) : TyUnknown;
     }
@@ -151,6 +154,8 @@ TypePtr BodyAnalyzer::analyzeExpr(Expr* expr) {
     if (auto* variant = dynamic_cast<VariantConstructExpr*>(expr))
         return analyzeVariantConstructExpr(variant);
     if (auto* launch = dynamic_cast<LaunchExpr*>(expr)) return analyzeLaunch(launch);
+    if (auto* handler = dynamic_cast<HandledEffectExpr*>(expr); handler && !handler->callee)
+        return analyzeHandledEffect(handler);
     if (auto* call = dynamic_cast<CallExpr*>(expr)) return analyzeCall(call);
     if (auto* fa = dynamic_cast<FieldAccessExpr*>(expr)) {
         TypePtr objectType = mContext.resolved(analyzeExpr(fa->object.get()));
@@ -415,7 +420,8 @@ TypePtr BodyAnalyzer::analyzeSelect(SelectExpr* selection) {
             std::move(parameters),
             mContext.resolved(candidate->inferredReturnType),
             std::move(contracts),
-            {luna::ownership::Relation::Owned, candidate->returnUsage});
+            {luna::ownership::Relation::Owned, candidate->returnUsage},
+            candidate->effectRequirements);
         if (!callableType) {
             callableType = candidateType;
         } else if (!luna::types::sameType(callableType, candidateType)) {

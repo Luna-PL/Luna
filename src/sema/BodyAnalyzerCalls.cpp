@@ -16,13 +16,94 @@
 
 #include "BodyAnalyzerInternal.h"
 
+void BodyAnalyzer::checkCallEffects(const CallExpr* call,
+                                    const luna::effects::Requirements& needs) {
+    if (needs.empty()) return;
+    const luna::effects::Requirements empty;
+    const auto& available = mEffectFunction && !mContext.mCurrentFragmentDecl
+        ? mEffectFunction->effectRequirements : empty;
+    if (!luna::effects::canInvoke(needs.difference(available))) {
+        const auto* name = dynamic_cast<const IdentifierExpr*>(call->callee.get());
+        mContext.error((name ? "call to '" + name->name + "'" : "callable invocation") +
+                       " requires effects missing from the enclosing 'needs' contract",
+                       call->line, call->col);
+    }
+}
+
 TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
     auto* id = dynamic_cast<IdentifierExpr*>(call->callee.get());
+    auto constrainArgument = [this](Expr* expr, const TypePtr& expected,
+                                     const std::string& context) {
+        TypePtr actual = analyzeExpr(expr);
+        bool isQueryPayload = false;
+        if (auto* identifier = dynamic_cast<IdentifierExpr*>(expr)) {
+            if (const auto* symbol =
+                    mContext.lookupSymbol(identifier->name))
+                isQueryPayload =
+                    symbol->isCompileTimeOptionalPayload ||
+                    symbol->isCompileTimeQueryDeclarationRef ||
+                    symbol->isCompileTimeQueryDeclarationView;
+        } else if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+            isQueryPayload =
+                call->isCompileTimeQueryDeclarationRef ||
+                call->isCompileTimeQueryDeclarationView;
+        }
+        if (body_analyzer_detail::isCompilerOnlyValue(mContext.resolved(actual)) ||
+            isQueryPayload) {
+            mContext.error("compiler-only value cannot cross a function "
+                  "call boundary; consume it before the call",
+                  expr->line, expr->col);
+            return;
+        }
+        // Integer-to-floating conversion is still handled by the existing
+        // call boundary. Integer parameters now contextually type literals,
+        // which preserves unsigned width and signedness into MoonIR.
+        if (dynamic_cast<IntLiteralExpr*>(expr) &&
+            isNumericType(mContext.resolved(expected)) &&
+            !isIntegerType(mContext.resolved(expected)))
+            return;
+        if (dynamic_cast<StringLiteralExpr*>(expr) &&
+            mContext.resolved(expected)->kind == TypeKind::CStr)
+            return;
+        mContext.constrain(actual, expected, context);
+    };
+    if (call->isEffectRequest) {
+        if (!id) {
+            mContext.error("effect request requires a named operation", call->line, call->col);
+            return TyUnknown;
+        }
+        auto* operation = mContext.resolveEffectOperation(*id);
+        if (!operation) return TyUnknown;
+        mContext.recordDeclarationReference(id, id->name.size(), operation);
+        call->resolvedEffectOperation = effectOperationKey(mContext.mProgram, operation);
+        if (!mEffectFunction || mContext.mCurrentFragmentDecl ||
+            !mEffectFunction->effectRequirements.contains(*call->resolvedEffectOperation)) {
+            mContext.error("effect request '" + id->name +
+                           "' is missing from the enclosing 'needs' contract",
+                           call->line, call->col);
+        }
+        if (call->args.size() != operation->params.size()) {
+            mContext.error("Argument count mismatch for effect request '" + id->name + "'",
+                           call->line, call->col);
+            return TyUnknown;
+        }
+        for (size_t index = 0; index < call->args.size(); ++index)
+            constrainArgument(call->args[index].get(), operation->params[index].inferredType,
+                              "argument " + std::to_string(index + 1) +
+                              " of effect request '" + id->name + "'");
+        call->resolvedSymbolName = operation->generatedSymbolName.empty()
+            ? operation->name : operation->generatedSymbolName;
+        call->returnsLinear = operation->returnsLinear;
+        call->returnUsage = operation->returnUsage;
+        call->resultType = operation->inferredReturnType;
+        return call->resultType;
+    }
     if (auto* member = dynamic_cast<FieldAccessExpr*>(call->callee.get()))
         return analyzeMemberCall(call, member);
     if (auto* selection = dynamic_cast<SelectExpr*>(call->callee.get())) {
         auto selected = mContext.resolved(analyzeSelect(selection));
         if (selected->kind != TypeKind::Function) return TyUnknown;
+        checkCallEffects(call, selected->effectRequirements);
         if (selected->paramTypes.size() != call->args.size()) {
             mContext.error("Argument count mismatch for selected declaration family '" +
                   selection->targetName + "'", call->line, call->col);
@@ -170,41 +251,6 @@ TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
         return TyUnknown;
     }
     SymbolInfo* sym = id ? mContext.lookupSymbol(id->name) : nullptr;
-    auto constrainArgument = [this](Expr* expr, const TypePtr& expected,
-                                     const std::string& context) {
-        TypePtr actual = analyzeExpr(expr);
-        bool isQueryPayload = false;
-        if (auto* identifier = dynamic_cast<IdentifierExpr*>(expr)) {
-            if (const auto* symbol =
-                    mContext.lookupSymbol(identifier->name))
-                isQueryPayload =
-                    symbol->isCompileTimeOptionalPayload ||
-                    symbol->isCompileTimeQueryDeclarationRef ||
-                    symbol->isCompileTimeQueryDeclarationView;
-        } else if (auto* call = dynamic_cast<CallExpr*>(expr)) {
-            isQueryPayload =
-                call->isCompileTimeQueryDeclarationRef ||
-                call->isCompileTimeQueryDeclarationView;
-        }
-        if (body_analyzer_detail::isCompilerOnlyValue(mContext.resolved(actual)) ||
-            isQueryPayload) {
-            mContext.error("compiler-only value cannot cross a function "
-                  "call boundary; consume it before the call",
-                  expr->line, expr->col);
-            return;
-        }
-        // Integer-to-floating conversion is still handled by the existing
-        // call boundary. Integer parameters now contextually type literals,
-        // which preserves unsigned width and signedness into MoonIR.
-        if (dynamic_cast<IntLiteralExpr*>(expr) &&
-            isNumericType(mContext.resolved(expected)) &&
-            !isIntegerType(mContext.resolved(expected)))
-            return;
-        if (dynamic_cast<StringLiteralExpr*>(expr) &&
-            mContext.resolved(expected)->kind == TypeKind::CStr)
-            return;
-        mContext.constrain(actual, expected, context);
-    };
     const auto analyzeDeclarationRefCall =
         [&](TypePtr reference, const std::string& declarationId,
             IdentifierExpr* identifier) -> TypePtr {
@@ -221,6 +267,8 @@ TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
                       call->line, call->col);
                 return TyUnknown;
             }
+            TypePtr callable = mContext.resolved(reference->inner);
+            checkCallEffects(call, callable->effectRequirements);
             const auto* selected =
                 mContext.mSymbolCatalog &&
                         mContext.mSymbolCatalog->valid()
@@ -238,8 +286,6 @@ TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
                 }
                 if ((mInCompileTimeInactiveBranch ||
                      isStaticQueryLoopBinding) && declarationId.empty()) {
-                    TypePtr callable =
-                        mContext.resolved(reference->inner);
                     if (callable->paramTypes.size() != call->args.size()) {
                         mContext.error("Argument count mismatch in inactive "
                               "declaration_ref call",
@@ -264,7 +310,6 @@ TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
                       "the active Symbol Catalog", call->line, call->col);
                 return TyUnknown;
             }
-            TypePtr callable = mContext.resolved(reference->inner);
             if (callable->paramTypes.size() != call->args.size()) {
                 mContext.error("Argument count mismatch in declaration_ref call",
                       call->line, call->col);
@@ -326,6 +371,7 @@ TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
             mContext.error("Expression is not callable");
             return TyUnknown;
         }
+        checkCallEffects(call, calleeType->effectRequirements);
         if (calleeType->paramTypes.size() != call->args.size()) {
             mContext.error("Argument count mismatch in indirect call");
             return TyUnknown;
@@ -354,6 +400,7 @@ TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
         (mContext.resolved(sym->type)->kind == TypeKind::Function ||
          mContext.resolved(sym->type)->kind == TypeKind::Closure)) {
         auto fn = mContext.resolved(sym->type);
+        checkCallEffects(call, fn->effectRequirements);
         if (fn->paramTypes.size() != call->args.size()) {
             mContext.error("Argument count mismatch in closure call");
             return TyUnknown;
@@ -367,6 +414,8 @@ TypePtr BodyAnalyzer::analyzeCall(CallExpr* call) {
         mContext.error("'" + id->name + "' is not callable");
         return TyUnknown;
     }
+    if (sym->genericDecl)
+        checkCallEffects(call, sym->genericDecl->effectRequirements);
     if (call->args.size() != sym->paramTypes.size()) {
         mContext.error("Argument count mismatch for '" + id->name + "'");
         return TyUnknown;
