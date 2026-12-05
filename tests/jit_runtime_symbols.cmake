@@ -41,6 +41,26 @@ if(NOT allocator_result EQUAL 0 OR allocator_exit EQUAL -1)
         "Result: ${allocator_result}\nOutput:\n${allocator_output}\n${allocator_error}")
 endif()
 
+if(WIN32)
+    # At -O0 the local array forces a frame larger than the stack probe
+    # threshold. ORC must resolve the compiler-inserted MinGW helper.
+    set(probe_source "${CMAKE_CURRENT_BINARY_DIR}/jit_stack_probe.luna")
+    string(REPEAT "7," 1039 probe_elements)
+    file(WRITE "${probe_source}"
+        "fn main() -> i32 { let values = [${probe_elements}42]; print(values[1039]); return 0; }\n")
+    execute_process(
+        COMMAND "${LUNA_EXECUTABLE}" run "${probe_source}" -O0
+        RESULT_VARIABLE probe_result
+        OUTPUT_VARIABLE probe_output
+        ERROR_VARIABLE probe_error
+    )
+    if(NOT probe_result EQUAL 0 OR NOT probe_output MATCHES "42" OR
+       NOT probe_error STREQUAL "")
+        message(FATAL_ERROR
+            "Large-frame JIT failed with status ${probe_result}.\n${probe_output}${probe_error}")
+    endif()
+endif()
+
 set(kernel_source "${LUNA_SOURCE_DIR}/examples/heterogeneous.luna")
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env LUNA_GPU_BACKEND=sim
