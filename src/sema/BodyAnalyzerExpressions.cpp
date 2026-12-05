@@ -154,6 +154,8 @@ TypePtr BodyAnalyzer::analyzeExpr(Expr* expr) {
     if (auto* variant = dynamic_cast<VariantConstructExpr*>(expr))
         return analyzeVariantConstructExpr(variant);
     if (auto* launch = dynamic_cast<LaunchExpr*>(expr)) return analyzeLaunch(launch);
+    if (auto* handler = dynamic_cast<HandledEffectExpr*>(expr); handler && !handler->callee)
+        return analyzeHandledEffect(handler);
     if (auto* call = dynamic_cast<CallExpr*>(expr)) return analyzeCall(call);
     if (auto* fa = dynamic_cast<FieldAccessExpr*>(expr)) {
         TypePtr objectType = mContext.resolved(analyzeExpr(fa->object.get()));

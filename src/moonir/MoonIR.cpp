@@ -89,6 +89,8 @@ TypeRef Module::registerType(const TypePtr& type) {
         type->kind != TypeKind::Function && type->kind != TypeKind::Closure)
         throw std::logic_error(
             "open effect requirements belong only to callable types");
+    if (type->isOnceClosure && type->kind != TypeKind::Closure)
+        throw std::logic_error("one-shot callability belongs only to closure types");
     for (const auto& operation : type->effectRequirements.operations())
         if (operation.empty())
             throw std::logic_error(
@@ -121,6 +123,7 @@ TypeRef Module::registerType(const TypePtr& type) {
     record.returnContract = type->returnContract;
     record.iteratorMode = type->iteratorMode;
     record.effectRequirements = type->effectRequirements;
+    record.isOnceClosure = type->isOnceClosure;
     record.inferenceId = type->inferenceId;
     record.canonicalType = canonicalTypeValue;
     record.canonicalShape = luna::types::canonicalShape(type);
@@ -563,6 +566,7 @@ TypePtr TypeMaterializer::materialize(const TypeRef& reference) {
     result->sysmeta = record->sysmeta;
     result->iteratorMode = record->iteratorMode;
     result->effectRequirements = record->effectRequirements;
+    result->isOnceClosure = record->isOnceClosure;
     result->inferenceId = record->inferenceId;
 
     result->inner = materialize(record->innerTypeId);

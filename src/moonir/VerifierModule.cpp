@@ -201,6 +201,8 @@ bool Verifier::verify(const Module& module) {
             type.kind != TypeKind::Function && type.kind != TypeKind::Closure)
             error({}, "non-callable type '" + type.id.value +
                       "' has open effect requirements");
+        if (type.isOnceClosure && type.kind != TypeKind::Closure)
+            error({}, "one-shot callable type '" + type.id.value + "' must be a closure");
         for (const auto& operation : type.effectRequirements.operations())
             if (operation.empty())
                 error({}, "type '" + type.id.value +

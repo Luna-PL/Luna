@@ -5,7 +5,8 @@ std::unique_ptr<BlockStmt> Parser::parseBlock() {
     auto block = std::make_unique<BlockStmt>();
     consume(TokenKind::LBrace, "Expected '{'");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
-        if (auto stmt = parseStatement()) { block->stmts.push_back(std::move(stmt)); }
+        if (auto statement = parseStatement())
+            appendBlockStatement(*block, std::move(statement));
     }
     consume(TokenKind::RBrace, "Expected '}'");
     return block;
@@ -79,6 +80,8 @@ std::unique_ptr<Stmt> Parser::parseStatement() {
     }
     if (match(TokenKind::Resume)) return stamp(parseResumeStmt());
     if (match(TokenKind::Abort)) {
+        if (!mContinuationLocal.empty() && check(TokenKind::LParen))
+            return stamp(parseEffectAbort());
         addError("`abort` was removed from the Slot/Fragment model",
                  "omit `resume;` to discard the captured continuation, or use `return;` explicitly");
         synchronizeStatement();
@@ -193,11 +196,14 @@ std::unique_ptr<Stmt> Parser::parseLetStmt(luna::ownership::Usage usage, bool is
         return nullptr;
     }
     stmt->name = mTokens[mPos - 1].lexeme;
+    if (!mContinuationBinder.empty() && stmt->name == mContinuationBinder)
+        addErrorAt(mTokens[mPos - 1], "cannot rebind the handler continuation name");
 
     if (match(TokenKind::Colon)) { stmt->typeAnnotation = parseType(); }
 
     consume(TokenKind::Eq, "Expected '=' in let binding");
-    stmt->initializer = parseExpr();
+    stmt->initializer = !mContinuationLocal.empty() && match(TokenKind::Resume)
+        ? parseEffectResumeInitializer() : parseExpr();
     consume(TokenKind::SemiColon, "Expected ';' after let binding");
     return stmt;
 }

@@ -185,6 +185,10 @@ bool ConstraintSolver::unifyInternal(const TypePtr& lhs, const TypePtr& rhs,
         if (reason) *reason = a->toString() + " and " + b->toString() + " are different types";
         return false;
     }
+    if (a->isOnceClosure != b->isOnceClosure) {
+        if (reason) *reason = "one-shot and reusable closures are different types";
+        return false;
+    }
     if (!(a->effectRequirements == b->effectRequirements)) {
         if (reason) *reason = "callable effect requirements differ";
         return false;

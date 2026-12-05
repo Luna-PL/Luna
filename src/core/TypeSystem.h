@@ -109,6 +109,8 @@ struct Type {
     // Experimental open operation demands. Legacy Moon Container formats
     // cannot encode types with a nonempty set.
     luna::effects::Requirements effectRequirements;
+    // An explicit one-shot Closure is affine even with an empty environment.
+    bool isOnceClosure = false;
     // Callable ownership is part of its language-level shape. A backend may
     // erase this from the machine ABI only after MoonIR verification.
     std::vector<luna::ownership::Contract> paramContracts;
@@ -322,7 +324,7 @@ struct Type {
         std::vector<luna::ownership::Contract> contracts = {},
         luna::ownership::Contract resultContract = {},
         std::vector<TypeField> captures = {},
-        luna::effects::Requirements needs = {}) {
+        luna::effects::Requirements needs = {}, bool once = false) {
         std::sort(captures.begin(), captures.end(),
                   [](const TypeField& lhs, const TypeField& rhs) {
                       return lhs.name < rhs.name;
@@ -336,6 +338,7 @@ struct Type {
             t->paramContracts.resize(t->paramTypes.size());
         t->returnContract = resultContract;
         t->effectRequirements = std::move(needs);
+        t->isOnceClosure = once;
         t->capturedFields = std::move(captures);
         t->sysmeta.resource.parameters = t->paramContracts;
         t->sysmeta.resource.result = t->returnContract;
@@ -560,7 +563,7 @@ inline luna::ownership::Usage defaultUsageForType(const TypePtr& type) {
             item->kind == TypeKind::Struct ||
             item->kind == TypeKind::Closure) {
             auto usage = item->kind == TypeKind::Struct ||
-                    item->sysmeta.resource.needsDrop
+                    item->sysmeta.resource.needsDrop || item->isOnceClosure
                 ? luna::ownership::Usage::Affine
                 : luna::ownership::Usage::Copy;
             std::vector<TypePtr> payloads;

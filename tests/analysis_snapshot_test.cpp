@@ -168,6 +168,75 @@ fn main() -> i32 { return effect(); }
     return true;
 }
 
+bool checkInlineEffectRejections() {
+    using luna::tooling::AnalysisSnapshot;
+    struct Case {
+        const char* handler;
+        const char* computation;
+        const char* diagnostic;
+    };
+    const Case cases[] = {
+        {"let thunk = resume(k, arg); thunk(); return thunk();",
+         "let answer = effect operation(1); return answer;", "use after move of 'thunk'"},
+        {"let a = resume(k, arg); let b = resume(k, arg); return a();",
+         "let answer = effect operation(1); return answer;", "closure capture after move"},
+        {"abort(k); abort(k); return arg;",
+         "let answer = effect operation(1); return answer;", "move after move"},
+        {"let thunk = resume(k, arg); abort(k); return thunk();",
+         "let answer = effect operation(1); return answer;", "move after move"},
+        {"let thunk = resume(k, true); return thunk();",
+         "let answer = effect operation(1); return answer;", "bool and i32 are different types"},
+        {"let thunk = resume(k, arg); return move thunk;",
+         "let answer = effect operation(1); return answer;", "closure(...) and i32 are different types"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(true); return answer;", "bool and i32 are different types"},
+        {"abort(k); return arg;",
+         "let answer = effect other(1); return answer;", "does not match the inline handler"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return effect operation(answer);", "missing from"},
+        {"abort(k); return arg;",
+         "let prefix = 1; let answer = effect operation(prefix); return answer;", "must start with"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + *loan;", "capture of borrowed binding 'loan'"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + left.marker + right.marker;",
+         "at most one affine capture"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + left.marker;",
+         "while an overlapping place is borrowed"},
+        {"abort(k); return arg;",
+         "let answer = effect operation(1); return answer + heap_value;",
+         "unsupported capture 'heap_value'"},
+        {"let thunk = resume(k, arg); return thunk();",
+         "let answer = effect operation(1); if answer == 0 { return answer; }",
+         "on every path"},
+    };
+    for (const auto& item : cases) {
+        const std::string source = R"luna(
+struct State { marker: i32; }
+fn operation(x: i32) -> i32 { return x; }
+fn other(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    let value = 42;
+    let loan = borrow value;
+    let left = new State(13);
+    let left_loan = borrow left;
+    let right = new State(15);
+    let heap_value = new i32(7);
+    return with handler operation(arg, k) -> i32 {
+)luna" + std::string(item.handler) + "} { " + item.computation + " }; }";
+        auto invalid = AnalysisSnapshot::analyzeSource(source, "invalid_inline_handler.luna");
+        if (invalid.success() ||
+            std::none_of(invalid.errors().begin(), invalid.errors().end(),
+                [&](const auto& error) { return error.message.find(item.diagnostic) != std::string::npos; })) {
+            std::cerr << "expected " << item.diagnostic << '\n';
+            for (const auto& error : invalid.errors()) std::cerr << diagnostic::render(error) << '\n';
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -791,7 +860,7 @@ int main(int argc, char* argv[]) {
                 "cross-file call did not resolve to its declaration Symbol ID"))
         return 8;
 
-    if (!checkEffectRequests(multiModulePath)) return 1;
+    if (!checkEffectRequests(multiModulePath) || !checkInlineEffectRejections()) return 1;
 
     const std::string methodPackagePath =
         std::string(argv[1]) + "/tests/fixtures/packages/method_references";

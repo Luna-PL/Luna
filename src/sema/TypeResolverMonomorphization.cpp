@@ -164,6 +164,10 @@ private:
             return located(std::move(clone), src);
         }
         if (auto* expr = dynamic_cast<const CallExpr*>(src)) {
+            if (dynamic_cast<const HandledEffectExpr*>(src)) {
+                fail("inline effect handler in a generic");
+                return nullptr;
+            }
             auto clone = std::make_unique<CallExpr>();
             clone->isEffectRequest = expr->isEffectRequest;
             clone->callee = cloneExpr(expr->callee.get());
@@ -321,6 +325,7 @@ private:
         }
         if (auto* expr = dynamic_cast<const LambdaExpr*>(src)) {
             auto clone = std::make_unique<LambdaExpr>();
+            clone->isOnce = expr->isOnce;
             for (const auto& parameter : expr->params)
                 clone->params.push_back(cloneParam(parameter));
             clone->returnType = cloneType(expr->returnType.get());

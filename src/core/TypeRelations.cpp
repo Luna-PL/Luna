@@ -200,6 +200,7 @@ std::string canonicalShapeImpl(
             appendPart(result, std::string(luna::ownership::usageName(type->returnContract.usage)));
             appendType(type->returnType);
             if (type->kind == TypeKind::Closure) {
+                if (type->isOnceClosure) appendPart(result, "once");
                 for (const auto& field : type->capturedFields) {
                     appendPart(result, field.name);
                     appendType(field.type);
@@ -281,6 +282,7 @@ std::string canonicalIdentityImpl(const TypePtr& type) {
             type->returnContract.usage)));
         appendPart(result, canonicalIdentityImpl(type->returnType));
         if (type->kind == TypeKind::Closure) {
+            if (type->isOnceClosure) appendPart(result, "once");
             for (const auto& field : type->capturedFields) {
                 appendPart(result, field.name);
                 appendPart(result, canonicalIdentityImpl(field.type));

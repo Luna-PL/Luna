@@ -251,6 +251,7 @@ struct TypeRecord {
     // Open operation demands are part of Function/Closure identity. The
     // existing 0.3/0.4 container wire cannot carry this field yet.
     luna::effects::Requirements effectRequirements;
+    bool isOnceClosure = false;
     std::vector<luna::ownership::Contract> parameterContracts;
     luna::ownership::Contract returnContract;
     IteratorMode iteratorMode = IteratorMode::Copy;

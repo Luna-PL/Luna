@@ -220,6 +220,27 @@ int main(int argc, char* argv[]) {
             return fail("legacy Moon Container encoded an effectful callable");
     }
 
+    moon::Module continuationModule;
+    const auto onceClosure = Type::makeClosure({}, i32, {}, {}, {}, {}, true);
+    const auto reusableClosure = Type::makeClosure({}, i32);
+    const auto onceId = continuationModule.registerType(onceClosure);
+    const auto reusableId = continuationModule.registerType(reusableClosure);
+    continuationModule.sealTypeTable();
+    moon::TypeMaterializer continuationTypes(continuationModule);
+    const auto restoredOnce = continuationTypes.materialize(onceId);
+    if (!restoredOnce || !restoredOnce->isOnceClosure ||
+        defaultUsageForType(restoredOnce) != luna::ownership::Usage::Affine ||
+        luna::types::typeId(restoredOnce) != onceId || onceId == reusableId ||
+        luna::types::shapeId(onceClosure) == luna::types::shapeId(reusableClosure))
+        return fail("frozen one-shot closure lost its affine identity");
+    for (uint32_t version : {moon::FormatMinor, moon::RefWireFormatMinor}) {
+        if (moon::ContainerModelCodec::encodeTypes(
+                continuationModule, forbiddenEffectBytes, error, {}, version) ||
+            !forbiddenEffectBytes.empty() ||
+            error.find("one-shot closures") == std::string::npos)
+            return fail("legacy Moon Container encoded a one-shot closure");
+    }
+
     auto boolean = Type::makePrimitive(TypeKind::Bool);
     auto string = Type::makePrimitive(TypeKind::String);
     auto pair = Type::makeRecord({{"left", i32}, {"right", string}});

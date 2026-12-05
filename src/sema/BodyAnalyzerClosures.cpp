@@ -204,9 +204,9 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
         captureFields = std::move(orderedFields);
         if (!captureError) {
             le->captures = captures;
-            le->envParamName = captures.empty()
+            le->envParamName = captures.empty() && !le->isOnce
                 ? "" : "$closure.env";
-            if (captures.empty()) {
+            if (le->envParamName.empty()) {
                 le->closureType = Type::makeFunction(
                     paramTypes, retType, std::move(paramContracts),
                     {luna::ownership::Relation::Owned, returnUsage});
@@ -214,7 +214,7 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
                 le->closureType = Type::makeClosure(
                     paramTypes, retType, std::move(paramContracts),
                     {luna::ownership::Relation::Owned, returnUsage},
-                    std::move(captureFields));
+                    std::move(captureFields), {}, le->isOnce);
             }
         } else {
             le->closureType = Type::makeFunction(

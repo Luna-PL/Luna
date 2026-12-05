@@ -495,12 +495,31 @@ struct LambdaExpr : Expr {
     std::vector<Param> params;
     std::unique_ptr<TypeAST> returnType; // nullptr = auto-infer
     std::unique_ptr<BlockStmt> body;
+    bool isOnce = false;
     // Set during sema (closure analysis)
     TypePtr closureType;
     std::vector<std::string> captures;
     // Synthetic environment parameter name; non-empty only for capturing
     // lambdas (C016 CL007).
     std::string envParamName;
+};
+
+// Sema elaborates a handler into the inherited checked CallExpr. The
+// operation and the suspension point remain distinct until resolution.
+struct HandledEffectExpr : CallExpr {
+    std::unique_ptr<IdentifierExpr> operation;
+    std::vector<std::string> parameterNames;
+    std::string continuationName;
+    std::unique_ptr<TypeAST> answerType;
+    std::unique_ptr<BlockStmt> handler;
+    std::unique_ptr<BlockStmt> computation;
+};
+
+// A parser-only staging expression. The containing block expands it into
+// a value binding followed by an affine thunk before semantic analysis.
+struct EffectResumeInitializer : Expr {
+    std::string continuationName;
+    std::unique_ptr<Expr> value;
 };
 
 struct AssignExpr : Expr {

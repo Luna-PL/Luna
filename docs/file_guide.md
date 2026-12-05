@@ -555,6 +555,7 @@ Git internals, and ignored generated artifacts are excluded.
 - `src/package/PackageManager.h`
 - `src/parser/AST.h`
 - `src/parser/Parser.cpp`
+- `src/parser/ParserEffects.cpp`
 - `src/parser/ParserExpressions.cpp`
 - `src/parser/Parser.h`
 - `src/parser/ParserStatements.cpp`
@@ -589,6 +590,7 @@ Git internals, and ignored generated artifacts are excluded.
 - `src/sema/BodyAnalyzerStatements.cpp`
 - `src/sema/BodyAnalyzerPatterns.cpp`
 - `src/sema/BodyAnalyzerClosures.cpp`
+- `src/sema/BodyAnalyzerEffects.cpp`
 - `src/sema/CompileTimeEvaluator.cpp`
 - `src/sema/CompileTimeEvaluator.h`
 - `src/sema/CompileTimeConstEvaluator.cpp`
@@ -663,6 +665,8 @@ Git internals, and ignored generated artifacts are excluded.
 - `tests/control_flow_aot.cmake`
 - `tests/core_contracts_test.cpp`
 - `tests/effect_requirements_test.cpp`
+- `tests/effenv_one_shot.cmake`
+- `tests/fixtures/effenv_one_shot.luna`
 - `tests/core_option.cmake`
 - `tests/core_result.cmake`
 - `tests/symbol_catalog_test.cpp`

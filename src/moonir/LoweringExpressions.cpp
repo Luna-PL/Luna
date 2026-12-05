@@ -404,7 +404,7 @@ std::unique_ptr<moon::Expr> LunaLowerer::lowerExpr(const ::Expr* expression) {
         value->type = value->closureType;
         value->captures = lambda->captures;
         value->envParamName = lambda->envParamName;
-        if (lambda->captures.empty()) {
+        if (lambda->envParamName.empty()) {
             result = std::move(value);
         } else {
             auto closure = std::make_unique<moon::MakeClosureExpr>();

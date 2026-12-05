@@ -6,6 +6,7 @@
 #include <locale>
 #include <sstream>
 #include <unordered_set>
+#include <utility>
 
 namespace {
 
@@ -389,6 +390,7 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
 }
 
 std::unique_ptr<Expr> Parser::parsePrimary() {
+    if (match(TokenKind::With)) return parseHandledEffect();
     if (check(TokenKind::Identifier) && peek().lexeme == "effect" &&
         peekAhead(1).kind == TokenKind::Identifier) {
         const auto start = advance();
@@ -498,6 +500,8 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (check(TokenKind::LBrace)) return parseRecordLiteral();
     if (match(TokenKind::Identifier)) {
         const Token& token = mTokens[mPos - 1];
+        if (!mContinuationBinder.empty() && token.lexeme == mContinuationBinder)
+            addErrorAt(token, "use the handler continuation with 'resume' or 'abort'");
         auto node = std::make_unique<IdentifierExpr>(token.lexeme);
         node->sourcePath = mSourceName;
         node->line = token.line;
@@ -676,9 +680,13 @@ std::unique_ptr<Expr> Parser::parseLambda() {
     if (match(TokenKind::Arrow)) { lambda->returnType = parseType(); }
 
     const auto savedDefault = mUsageDefault;
+    auto savedBinder = std::exchange(mContinuationBinder, {});
+    auto savedContinuation = std::exchange(mContinuationLocal, {});
     mUsageDefault = luna::ownership::Usage::Copy;
     lambda->body = parseBlock();
     mUsageDefault = savedDefault;
+    mContinuationLocal = std::move(savedContinuation);
+    mContinuationBinder = std::move(savedBinder);
     return lambda;
 }
 

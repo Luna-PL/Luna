@@ -918,7 +918,7 @@ bool ControlFlowBuilder::bindExpr(Expr* expression) {
             return false;
         }
         ControlFlowBuilder nestedBuilder;
-        if (!lambda->captures.empty())
+        if (!lambda->envParamName.empty())
             nestedBuilder.setCaptureEnvironment(
                 lambda->captures, lambda->closureType,
                 lambda->envParamName);

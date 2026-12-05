@@ -63,6 +63,7 @@ private:
     TypePtr analyzeMatchStmt(MatchStmt* stmt, TypePtr expectedReturn);
     TypePtr analyzeForStmt(ForStmt* stmt, TypePtr expectedReturn);
     TypePtr analyzeLambdaExpr(LambdaExpr* expr);
+    TypePtr analyzeHandledEffect(HandledEffectExpr* expr);
     TypePtr analyzeVariantConstructExpr(VariantConstructExpr* expr);
     TypePtr analyzeRecordLiteralExpr(RecordLiteralExpr* expr);
     TypePtr analyzeTryExpr(TryExpr* expr);
