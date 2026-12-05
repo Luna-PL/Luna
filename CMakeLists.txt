@@ -273,6 +273,11 @@ add_executable(core-contracts-test
 target_include_directories(core-contracts-test
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+add_executable(effect-requirements-test
+    tests/effect_requirements_test.cpp)
+target_include_directories(effect-requirements-test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
 add_executable(symbol-catalog-test
     tests/symbol_catalog_test.cpp
     src/core/TypeRelations.cpp
@@ -849,6 +854,10 @@ install(DIRECTORY stdlib/ DESTINATION ${CMAKE_INSTALL_DATADIR}/luna/stdlib)
 
 if(BUILD_TESTING)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(
+        NAME luna.effect-requirements
+        COMMAND $<TARGET_FILE:effect-requirements-test>
+    )
     add_test(
         NAME luna.builtin-types
         COMMAND $<TARGET_FILE:builtin-types-test>

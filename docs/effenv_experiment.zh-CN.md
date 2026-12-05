@@ -91,3 +91,16 @@ g(a) // 编译期可知缺少 Log 时拒绝；不先运行一部分 f
 目前最准确的贡献表述是：**评估强类型 EffEnv 的函数式绑定能否在 Luna 的闭包
 和所有权框架下提供清楚的效应处理接口，以及为此实际需要增加哪些类型、控制
 流和运行时机制。** 是否比已有系统更简单、更安全或更快，留待证据判定。
+
+## 当前原型进度
+
+`src/core/EffectRequirements.h` 实现了独立于 AST 的最小集合规则：基于已解析
+`SymbolId` 计算部分绑定后的剩余需求，携带已绑定的请求集合，并拒绝空身份、
+重复 handler、handler 自身同名需求及只能由内层绑定满足的外层需求。
+`tests/effect_requirements_test.cpp` 覆盖部分绑定、补齐后调用、handler 自身
+开放需求和上述拒绝路径。该测试可用 C++17 编译器单独运行；CMake/CTest
+也已注册，但完整 Luna 构建仍依赖 LLVM 20–22。
+
+**尚未实现：**Luna 源码的 `effect` / `handler` 解析、开放需求的类型推断、
+`apply(f, env)` 闭包生成、定界续体和新控制流 lowering。当前原型不能运行
+文中的伪代码，也不能替代旧 Slot/Fragment。
