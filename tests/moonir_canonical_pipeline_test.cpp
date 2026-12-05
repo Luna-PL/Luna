@@ -68,6 +68,40 @@ fn main() -> i32 { return read(); }
                 }))
             return fail("production pipeline did not stop before lowering open effects");
     }
+    {
+        const std::string source = R"luna(
+module forwarding;
+fn read(value: i32) -> i32 { return value; }
+fn main() -> i32 {
+    return with handler read(arg, k) -> i32 {
+        let pending = resume(k, arg);
+        return pending();
+    } {
+        let answer = forwarding::request(7);
+        return answer;
+    };
+}
+fn request(value: i32) -> i32 needs [read] { return effect read(value); }
+)luna";
+        luna::driver::CompilerPipeline pipeline;
+        if (!pipeline.compileSourceToMoonIR(source, "<specialized-effect-forwarder>"))
+            return fail("verified lowering rejected a private specialized forwarding function");
+        const auto& declarations = pipeline.moonModule().declarationTable;
+        if (std::any_of(declarations.begin(), declarations.end(),
+                [](const auto& declaration) { return declaration.sourceName == "request"; }))
+            return fail("specialized forwarder was emitted with an ordinary callable ABI");
+
+        luna::driver::CompilerPipeline leaking;
+        if (leaking.compileSourceToMoonIR(source + R"luna(
+fn leak() -> i32 { let callable = forwarding::request; return 0; }
+)luna", "<unbound-effect-forwarder-reference>") ||
+            leaking.errorStage() != "moon-lower" ||
+            std::none_of(leaking.errors().begin(), leaking.errors().end(),
+                [](const auto& error) {
+                    return error.message.find("references missing MoonIR declaration") != std::string::npos;
+                }))
+            return fail("specialization allowed an open function value to escape to MoonIR");
+    }
     // The semantic Symbol Catalog and sealed MoonIR must derive strong
     // identity from the same declaration projection. This fixture includes
     // every source declaration kind represented in canonical MoonIR, plus a

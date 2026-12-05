@@ -666,6 +666,7 @@ Git internals, and ignored generated artifacts are excluded.
 - `tests/core_contracts_test.cpp`
 - `tests/effect_requirements_test.cpp`
 - `tests/effenv_one_shot.cmake`
+- `tests/fixtures/effenv_forwarding.luna`
 - `tests/fixtures/effenv_one_shot.luna`
 - `tests/core_option.cmake`
 - `tests/core_result.cmake`

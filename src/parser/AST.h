@@ -620,6 +620,9 @@ struct FunctionDecl : Decl {
     TypePtr inferredReturnType; // Filled when return type is omitted/auto.
     std::vector<std::unique_ptr<IdentifierExpr>> effectNeeds;
     luna::effects::Requirements effectRequirements;
+    // This private tail-only forwarder was specialized into a handled
+    // request. Its open function ABI cannot be emitted or referenced.
+    bool effectForwarderSpecialized = false;
     std::vector<WhereClause> whereClauses;
     std::unique_ptr<BlockStmt> body;
     bool isTemplateInstance = false;

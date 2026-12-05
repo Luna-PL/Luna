@@ -141,7 +141,7 @@ std::unique_ptr<moon::Decl> LunaLowerer::lowerDecl(const ::Decl* declaration) {
         // declaration. Erase its compiler-only function and view types before
         // MoonIR so the zero-cost rule is structural, not merely a backend
         // optimization.
-        if (function->isSelector)
+        if (function->isSelector || function->effectForwarderSpecialized)
             return nullptr;
         return lowerFunction(function);
     }

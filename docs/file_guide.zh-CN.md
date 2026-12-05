@@ -848,6 +848,7 @@ install 或 release 边界。一个新测试若只需加入现有矩阵，应扩
 - `tests/analysis_snapshot_test.cpp`
 - `tests/effect_requirements_test.cpp`
 - `tests/effenv_one_shot.cmake`
+- `tests/fixtures/effenv_forwarding.luna`
 - `tests/fixtures/effenv_one_shot.luna`
 - `tests/aot_package_fixture.cmake`
 - `tests/benchmark_package_smoke.cmake`

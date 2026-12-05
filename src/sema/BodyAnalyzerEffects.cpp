@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <numeric>
 #include <unordered_set>
 #include <utility>
 
@@ -20,6 +21,12 @@ std::unique_ptr<Node> located(std::unique_ptr<Node> node, const ASTNode& source)
 bool scalarEffectType(const TypePtr& type) {
     return type && (isNumericType(type) || type->kind == TypeKind::Bool) &&
            type->kind != TypeKind::InferenceVar;
+}
+
+bool scalarEffectParameter(const Param& parameter) {
+    return parameter.type && scalarEffectType(parameter.inferredType) &&
+           parameter.usage == luna::ownership::Usage::Copy &&
+           parameter.relation == luna::ownership::Relation::Owned;
 }
 
 bool allowedEffectAnswer(const TypePtr& type) {
@@ -50,17 +57,29 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
     }
 
     auto& computation = expression->computation;
+    FunctionDecl* direct = nullptr;
     const auto suspension = std::find_if(computation->stmts.begin(), computation->stmts.end(),
-        [](const auto& statement) {
+        [&](const auto& statement) {
             const auto* binding = dynamic_cast<const LetStmt*>(statement.get());
             const auto* call = binding ? dynamic_cast<const CallExpr*>(binding->initializer.get()) : nullptr;
-            return call && call->isEffectRequest;
+            if (!call) return false;
+            if (call->isEffectRequest) return true;
+            const auto* target = dynamic_cast<const IdentifierExpr*>(call->callee.get());
+            // Qualified calls use the normal module namespace and cannot be
+            // intercepted by the frontend's unqualified intrinsics.
+            if (!target || target->name.find("::") == std::string::npos) return false;
+            const auto* symbol = mContext.lookupSymbol(target->name);
+            if (!symbol || symbol->kind != SymbolKind::Function || !symbol->genericDecl ||
+                symbol->genericDecl->effectRequirements.empty())
+                return false;
+            direct = symbol->genericDecl;
+            return true;
         });
     auto* receivedBinding = suspension == computation->stmts.end()
         ? nullptr : static_cast<LetStmt*>(suspension->get());
     if (!receivedBinding || receivedBinding->typeAnnotation || receivedBinding->isConst ||
         receivedBinding->hasExplicitUsage || receivedBinding->hasInheritedUsage) {
-        mContext.error("an inline handler requires a top-level 'let value = effect op(...)'",
+        mContext.error("an inline handler requires a top-level effect request or qualified forwarding call",
                        expression->line, expression->col);
         return TyUnknown;
     }
@@ -79,17 +98,16 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
         }
         prefixBindings.push_back(local->name);
     }
-    auto* requestName = dynamic_cast<IdentifierExpr*>(request->callee.get());
-    auto* operation = mContext.resolveEffectOperation(*expression->operation);
-    auto* requested = requestName ? mContext.resolveEffectOperation(*requestName) : nullptr;
-    if (!operation || !requested) return TyUnknown;
-    const auto operationKey = effectOperationKey(mContext.mProgram, operation);
-    if (!(operationKey == effectOperationKey(mContext.mProgram, requested))) {
-        mContext.error("effect request does not match the inline handler operation",
-                       request->line, request->col);
+    const auto* requestName = dynamic_cast<IdentifierExpr*>(request->callee.get());
+    if (!requestName) {
+        mContext.error("handled requests require a named target", request->line, request->col);
         return TyUnknown;
     }
-    if (request->args.size() != operation->params.size() ||
+    auto* operation = mContext.resolveEffectOperation(*expression->operation);
+    if (!operation) return TyUnknown;
+    const auto operationKey = effectOperationKey(mContext.mProgram, operation);
+    const auto* invocation = direct ? direct : operation;
+    if (request->args.size() != invocation->params.size() ||
         expression->parameterNames.size() != operation->params.size()) {
         mContext.error("inline handler and request must match the operation parameter count",
                        expression->line, expression->col);
@@ -97,11 +115,7 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
     }
     const auto resumeType = mContext.resolved(operation->inferredReturnType);
     if (!scalarEffectType(resumeType) || operation->returnUsage != luna::ownership::Usage::Copy ||
-        std::any_of(operation->params.begin(), operation->params.end(), [this](const Param& param) {
-            return !scalarEffectType(mContext.resolved(param.inferredType)) ||
-                param.usage != luna::ownership::Usage::Copy ||
-                param.relation != luna::ownership::Relation::Owned;
-        })) {
+        !std::all_of(operation->params.begin(), operation->params.end(), scalarEffectParameter)) {
         mContext.error("inline handler operations require Copy scalar parameters and resume values",
                        expression->line, expression->col);
         return TyUnknown;
@@ -112,9 +126,24 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
                        expression->line, expression->col);
         return TyUnknown;
     }
+    std::vector<size_t> argumentPositions(invocation->params.size());
+    std::iota(argumentPositions.begin(), argumentPositions.end(), size_t{0});
+    std::vector<FunctionDecl*> forwarders;
+    if (direct) {
+        if (!resolveEffectForwarding(*operation, *direct, *request, argumentPositions, forwarders))
+            return TyUnknown;
+    } else {
+        const auto* requested = mContext.resolveEffectOperation(*requestName);
+        if (!requested) return TyUnknown;
+        if (!(operationKey == effectOperationKey(mContext.mProgram, requested))) {
+            mContext.error("effect request does not match the inline handler operation",
+                           request->line, request->col);
+            return TyUnknown;
+        }
+    }
     mContext.recordDeclarationReference(expression->operation.get(),
         expression->operation->name.size(), operation);
-    mContext.recordDeclarationReference(requestName, requestName->name.size(), requested);
+    mContext.recordDeclarationReference(requestName, requestName->name.size(), invocation);
     expression->resolvedEffectOperation = operationKey;
 
     // The immediately invoked wrapper is the delimiter. Evaluate each
@@ -126,18 +155,22 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
     for (auto statement = computation->stmts.begin(); statement != suspension; ++statement)
         boundary->body->stmts.push_back(std::move(*statement));
     expression->handler->hiddenEffectBindings = prefixBindings;
-    std::vector<std::unique_ptr<Stmt>> handlerParameters;
+    std::vector<std::string> arguments;
     for (size_t index = 0; index < request->args.size(); ++index) {
         auto argument = located(std::make_unique<LetStmt>(), *request);
         argument->name = expression->continuationName + ".argument." + std::to_string(index);
-        argument->typeAnnotation = mContext.typeToAST(operation->params[index].inferredType);
+        argument->typeAnnotation = mContext.typeToAST(invocation->params[index].inferredType);
         argument->initializer = std::move(request->args[index]);
-
+        arguments.push_back(argument->name);
+        boundary->body->stmts.push_back(std::move(argument));
+    }
+    std::vector<std::unique_ptr<Stmt>> handlerParameters;
+    for (size_t index = 0; index < argumentPositions.size(); ++index) {
         auto parameter = located(std::make_unique<LetStmt>(), *expression);
         parameter->name = expression->parameterNames[index];
-        parameter->initializer = located(std::make_unique<IdentifierExpr>(argument->name), *expression);
+        parameter->initializer = located(
+            std::make_unique<IdentifierExpr>(arguments[argumentPositions[index]]), *expression);
         handlerParameters.push_back(std::move(parameter));
-        boundary->body->stmts.push_back(std::move(argument));
     }
 
     auto continuation = located(std::make_unique<LambdaExpr>(), *request);
@@ -186,7 +219,63 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
             mContext.error("affine capture '" + name + "' must belong to the resumed computation",
                            expression->line, expression->col);
     }
+    for (auto* forwarder : forwarders) forwarder->effectForwarderSpecialized = true;
     return result;
+}
+
+bool BodyAnalyzer::resolveEffectForwarding(FunctionDecl& operation, FunctionDecl& invocation,
+                                           const CallExpr& call, std::vector<size_t>& argumentPositions,
+                                           std::vector<FunctionDecl*>& forwarders) {
+    const auto operationKey = effectOperationKey(mContext.mProgram, &operation);
+    const luna::effects::Requirements required{operationKey};
+    const auto report = [&](const std::string& detail) {
+        mContext.error("cannot specialize forwarding call to '" + invocation.name + "': " + detail,
+                       call.line, call.col);
+        return false;
+    };
+    if (!call.typeArgASTs.empty()) return report("type arguments are not supported");
+
+    std::unordered_set<FunctionDecl*> visited;
+    auto* current = &invocation;
+    for (;;) {
+        if (!visited.insert(current).second) return report("cyclic effect forwarding");
+        if (!(current->effectRequirements == required))
+            return report("each forwarding function must require exactly the handled operation");
+        const auto* tail = effectForwardingTail(*current);
+        if (!tail || !luna::types::sameType(current->inferredReturnType, operation.inferredReturnType) ||
+            current->returnUsage != luna::ownership::Usage::Copy ||
+            !std::all_of(current->params.begin(), current->params.end(), scalarEffectParameter))
+            return report("only private, single-return functions with explicit Copy scalar signatures are supported");
+
+        FunctionDecl* target = nullptr;
+        if (tail->isEffectRequest) {
+            if (!tail->resolvedEffectOperation || !(*tail->resolvedEffectOperation == operationKey))
+                return report("the tail request must resolve to the handled operation");
+            target = &operation;
+        } else if (!tail->resolvedSymbolName.empty()) {
+            const auto* symbol = mContext.mSymTable.lookupLinkage(tail->resolvedSymbolName);
+            if (symbol && symbol->kind == SymbolKind::Function) target = symbol->genericDecl;
+        }
+        if (!target || !tail->resultType ||
+            !luna::types::sameType(tail->resultType, operation.inferredReturnType) ||
+            tail->args.size() != target->params.size())
+            return report("the tail must be a resolved direct call or request with the operation's result type");
+
+        std::vector<size_t> routedArguments;
+        for (size_t index = 0; index < tail->args.size(); ++index) {
+            const auto* argument = dynamic_cast<const IdentifierExpr*>(tail->args[index].get());
+            const auto source = std::find_if(current->params.begin(), current->params.end(),
+                [argument](const Param& parameter) { return argument && argument->name == parameter.name; });
+            if (source == current->params.end() ||
+                !luna::types::sameType(source->inferredType, target->params[index].inferredType))
+                return report("tail arguments must forward parameters with identical types");
+            routedArguments.push_back(argumentPositions[static_cast<size_t>(source - current->params.begin())]);
+        }
+        argumentPositions = std::move(routedArguments);
+        forwarders.push_back(current);
+        if (tail->isEffectRequest) return true;
+        current = target;
+    }
 }
 
 void BodyAnalyzer::checkSuspendedBindings(const LambdaExpr& continuation, CaptureFrame& frame) {

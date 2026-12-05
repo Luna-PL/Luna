@@ -64,6 +64,9 @@ private:
     TypePtr analyzeForStmt(ForStmt* stmt, TypePtr expectedReturn);
     TypePtr analyzeLambdaExpr(LambdaExpr* expr);
     TypePtr analyzeHandledEffect(HandledEffectExpr* expr);
+    bool resolveEffectForwarding(FunctionDecl& operation, FunctionDecl& invocation,
+                                 const CallExpr& call, std::vector<size_t>& argumentPositions,
+                                 std::vector<FunctionDecl*>& forwarders);
     void checkSuspendedBindings(const LambdaExpr& continuation, CaptureFrame& frame);
     TypePtr analyzeVariantConstructExpr(VariantConstructExpr* expr);
     TypePtr analyzeRecordLiteralExpr(RecordLiteralExpr* expr);

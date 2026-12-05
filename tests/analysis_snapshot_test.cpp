@@ -253,6 +253,49 @@ fn main() -> i32 {
     return true;
 }
 
+bool checkEffectForwardingRejections() {
+    using luna::tooling::AnalysisSnapshot;
+    const std::pair<const char*, const char*> cases[] = {
+        {"fn forward(x: i32) -> i32 needs [read] { return forward(x); }",
+         "cyclic effect forwarding"},
+        {"fn forward(x: i32) -> i32 needs [read] { let y = effect read(x); return y + 1; }",
+         "only private, single-return functions"},
+        {"fn forward(x: i32) -> i32 needs [read] { return effect read(x + 1); }",
+         "tail arguments must forward parameters"},
+        {"fn forward(x: i32) -> i32 needs [read, other] { return effect read(x); }",
+         "must require exactly the handled operation"},
+        {"export fn forward(x: i32) -> i32 needs [read] { return effect read(x); }",
+         "only private, single-return functions"},
+    };
+    for (const auto& [declaration, expected] : cases) {
+        const std::string source = R"luna(
+module forwarding;
+fn read(x: i32) -> i32 { return x; }
+fn other(x: i32) -> i32 { return x; }
+fn main() -> i32 {
+    return with handler read(x, k) -> i32 {
+        abort(k);
+        return x;
+    } {
+        let answer = forwarding::forward(1);
+        return answer;
+    };
+}
+)luna" + std::string(declaration);
+        auto invalid = AnalysisSnapshot::analyzeSource(source, "invalid_forwarding.luna");
+        const auto hasExpectedError = [message = expected](const auto& error) {
+            return error.message.find(message) != std::string::npos;
+        };
+        if (invalid.success() ||
+            std::none_of(invalid.errors().begin(), invalid.errors().end(), hasExpectedError)) {
+            std::cerr << "expected " << expected << '\n';
+            for (const auto& error : invalid.errors()) std::cerr << diagnostic::render(error) << '\n';
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -876,7 +919,9 @@ int main(int argc, char* argv[]) {
                 "cross-file call did not resolve to its declaration Symbol ID"))
         return 8;
 
-    if (!checkEffectRequests(multiModulePath) || !checkInlineEffectRejections()) return 1;
+    if (!checkEffectRequests(multiModulePath) || !checkInlineEffectRejections() ||
+        !checkEffectForwardingRejections())
+        return 1;
 
     const std::string methodPackagePath =
         std::string(argv[1]) + "/tests/fixtures/packages/method_references";

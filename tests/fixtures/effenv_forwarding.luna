@@ -1,0 +1,37 @@
+module forwarding;
+
+struct Marker { value: i32; }
+
+impl Drop for Marker {
+    fn drop(marker: &mut Marker) -> unit { print(marker.value); }
+}
+
+fn operation(a: i32, b: i32, c: i32) -> i32 { print(999); return 0; }
+
+fn trace(value: i32) -> i32 { print(value); return value; }
+
+fn main() -> i32 {
+    let result = with handler operation(a, b, c, k) -> i32 {
+        print(a);
+        print(b);
+        print(c);
+        let pending = resume(k, a + b + c);
+        print(84);
+        return pending();
+    } {
+        let state = new Marker(85);
+        let answer = forwarding::outer(trace(81), trace(82), trace(83));
+        print(86);
+        return answer;
+    };
+    print(result);
+    return 0;
+}
+
+fn outer(first: i32, discarded: i32, third: i32) -> i32 needs [operation] {
+    return inner(third, first);
+}
+
+fn inner(left: i32, right: i32) -> i32 needs [operation] {
+    return effect operation(right, left, right);
+}

@@ -332,14 +332,27 @@ bool SemanticContext::analyze(Program* program) {
     // one immutable compile-time function projection for every selector in
     // this semantic run.
     rebuildSymbolCatalog();
+    // Inline handlers may specialize a forward reference. Bind these
+    // tail calls through the ordinary body analyzer before consuming
+    // their resolved declaration identities.
+    std::unordered_set<const FunctionDecl*> analyzedEffectForwarders;
+    for (size_t i = 0; i < sourceDeclarationCount; ++i) {
+        auto* function = dynamic_cast<FunctionDecl*>(program->declarations[i].get());
+        if (!function || !effectForwardingTail(*function)) continue;
+        setDeclarationContext(function);
+        setDiagnosticLocation(function);
+        analyzeFunction(function);
+        analyzedEffectForwarders.insert(function);
+    }
     // Pass 2c: analyze all remaining ordinary bodies.
     for (size_t i = 0; i < sourceDeclarationCount; ++i) {
         auto& decl = program->declarations[i];
         if (dynamic_cast<ImplDecl*>(decl.get())) continue;
         setDeclarationContext(decl.get());
         setDiagnosticLocation(decl.get());
-        if (auto* f = dynamic_cast<FunctionDecl*>(decl.get())) analyzeFunction(f);
-        else if (auto* fragment = dynamic_cast<FragmentDecl*>(decl.get());
+        if (auto* f = dynamic_cast<FunctionDecl*>(decl.get())) {
+            if (!analyzedEffectForwarders.count(f)) analyzeFunction(f);
+        } else if (auto* fragment = dynamic_cast<FragmentDecl*>(decl.get());
                  fragment && fragment->isExported) {
             // Publication materializes an executable helper even when no
             // source-level apply uses this Fragment in the publishing package.

@@ -274,6 +274,23 @@ inline std::string functionDeclarationIdentity(
         function);
 }
 
+// This is the source shape considered for the closed, tail-only
+// specialization. Body analysis still resolves and checks the call.
+inline const CallExpr* effectForwardingTail(const FunctionDecl& function) {
+    if (function.isExported || function.effectRequirements.operations().size() != 1 ||
+        !function.typeParams.empty() || !function.whereClauses.empty() ||
+        !function.returnType || containsInferenceIdentity(function.inferredReturnType) ||
+        !function.body || function.body->stmts.size() != 1 ||
+        std::any_of(function.params.begin(), function.params.end(), [](const Param& parameter) {
+            return !parameter.type || containsInferenceIdentity(parameter.inferredType);
+        }))
+        return nullptr;
+    const auto* returned = dynamic_cast<const ReturnStmt*>(function.body->stmts.front().get());
+    const auto* call = returned ? dynamic_cast<const CallExpr*>(returned->value.get()) : nullptr;
+    return call && call->typeArgASTs.empty() && dynamic_cast<const IdentifierExpr*>(call->callee.get())
+        ? call : nullptr;
+}
+
 inline luna::effects::OperationKey effectOperationKey(
     const Program* program, const FunctionDecl* function) {
     return {luna::identity::symbolIdFromCanonical(
