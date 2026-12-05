@@ -106,9 +106,8 @@ struct Type {
     bool isMutable = false;       // for Reference
     TypeVec paramTypes;          // for Function/Closure params
     TypePtr returnType;          // for Function/Closure return
-    // Experimental open operation demands. Empty on the 0.3 source surface.
-    // Any nonempty set must be serialized and reverified before effectful
-    // function types can be emitted into Moon Container artifacts.
+    // Experimental open operation demands. Legacy Moon Container formats
+    // cannot encode types with a nonempty set.
     luna::effects::Requirements effectRequirements;
     // Callable ownership is part of its language-level shape. A backend may
     // erase this from the machine ABI only after MoonIR verification.

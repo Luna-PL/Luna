@@ -28,7 +28,8 @@ private:
                                                     bool isExtern = false,
                                                     std::string abi = "",
                                                     bool isConstexpr = false,
-                                                    bool isKernel = false);
+                                                    bool isKernel = false,
+                                                    bool isModuleFunction = false);
     std::unique_ptr<StructDecl> parseStructDecl();
     std::unique_ptr<EnumDecl> parseEnumDecl();
     std::unique_ptr<FragmentDecl> parseFragmentDecl();

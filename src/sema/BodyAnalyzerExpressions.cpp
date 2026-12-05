@@ -67,7 +67,10 @@ TypePtr BodyAnalyzer::analyzeExpr(Expr* expr) {
                                       sym->returnType ? sym->returnType : TyUnit,
                                       sym->paramContracts,
                                       {luna::ownership::Relation::Owned,
-                                       sym->returnUsage});
+                                       sym->returnUsage},
+                                      sym->genericDecl
+                                          ? sym->genericDecl->effectRequirements
+                                          : luna::effects::Requirements{});
         }
         return sym->type ? mContext.resolved(sym->type) : TyUnknown;
     }
@@ -415,7 +418,8 @@ TypePtr BodyAnalyzer::analyzeSelect(SelectExpr* selection) {
             std::move(parameters),
             mContext.resolved(candidate->inferredReturnType),
             std::move(contracts),
-            {luna::ownership::Relation::Owned, candidate->returnUsage});
+            {luna::ownership::Relation::Owned, candidate->returnUsage},
+            candidate->effectRequirements);
         if (!callableType) {
             callableType = candidateType;
         } else if (!luna::types::sameType(callableType, candidateType)) {

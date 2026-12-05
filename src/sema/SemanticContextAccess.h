@@ -83,6 +83,7 @@ public:
         std::string& failure);
     void exitConstScope();
     void exitSlotScope();
+    FunctionDecl* resolveEffectOperation(const IdentifierExpr& name);
     TypePtr instantiateNominal(
         const TypePtr& type, const std::vector<TypePtr>& arguments);
     SymbolInfo* lookupSymbol(const std::string& name);

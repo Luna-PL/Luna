@@ -165,6 +165,7 @@ private:
         }
         if (auto* expr = dynamic_cast<const CallExpr*>(src)) {
             auto clone = std::make_unique<CallExpr>();
+            clone->isEffectRequest = expr->isEffectRequest;
             clone->callee = cloneExpr(expr->callee.get());
             for (const auto& argument : expr->args)
                 clone->args.push_back(cloneExpr(argument.get()));

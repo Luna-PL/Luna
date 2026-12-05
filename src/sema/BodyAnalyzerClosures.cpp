@@ -118,7 +118,10 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
         mContext.mCurrentFunctionReturnUsage =
             returnUsage;
         mContext.mSawReturn = false;
+        const auto* savedEffectFunction = mEffectFunction;
+        mEffectFunction = nullptr;
         if (le->body) analyzeBlock(le->body.get(), bodyRet);
+        mEffectFunction = savedEffectFunction;
         if (!mContext.mSawReturn) mContext.constrain(bodyRet, TyUnit, "lambda without a return value");
         mContext.mSymTable.exitScope();
         mContext.mCurrentReturnType = savedReturn;

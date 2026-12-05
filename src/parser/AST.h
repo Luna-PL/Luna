@@ -333,6 +333,9 @@ struct CallExpr : Expr {
     std::vector<std::unique_ptr<Expr>> args;
     TypeVec typeArgs;
     std::vector<std::unique_ptr<TypeAST>> typeArgASTs;
+    // A request uses the declaration's signature without invoking its body.
+    bool isEffectRequest = false;
+    std::optional<luna::effects::OperationKey> resolvedEffectOperation;
     // Semantic analysis writes the hygienic symbol selected by metadata or
     // generic instantiation.
     std::string resolvedSymbolName;
@@ -591,6 +594,8 @@ struct FunctionDecl : Decl {
     bool returnsLinear = false;
     luna::ownership::Usage returnUsage = luna::ownership::Usage::Copy;
     TypePtr inferredReturnType; // Filled when return type is omitted/auto.
+    std::vector<std::unique_ptr<IdentifierExpr>> effectNeeds;
+    luna::effects::Requirements effectRequirements;
     std::vector<WhereClause> whereClauses;
     std::unique_ptr<BlockStmt> body;
     bool isTemplateInstance = false;

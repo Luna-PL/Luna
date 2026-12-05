@@ -33,6 +33,9 @@ private:
         BodyContextAccess::FromIteratorImplementation;
 
     BodyContextAccess mContext;
+    const FunctionDecl* mEffectFunction = nullptr;
+
+    void checkCallEffects(const CallExpr* call, const luna::effects::Requirements& needs);
 
     // Active while analyzing a lambda body. Free-variable references from
     // scopes outside the lambda's own scope are recorded as captures in

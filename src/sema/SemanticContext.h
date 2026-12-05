@@ -267,6 +267,8 @@ private:
     void analyzeMeta(MetaDecl* decl);
     void analyzeConstraint(ConstraintDecl* decl);
     void validateMetadata(Decl* decl);
+    void resolveEffectRequirements(FunctionDecl* function);
+    FunctionDecl* resolveEffectOperation(const IdentifierExpr& name);
     void rebuildSymbolCatalog();
     void declareSlot(SlotDecl* decl);
     void finalizeSlot(SlotDecl* decl);

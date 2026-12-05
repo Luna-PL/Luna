@@ -4,6 +4,7 @@
 #include "../parser/AST.h"
 #include "../diagnostics/Diagnostic.h"
 #include "../selector/Selector.h"
+#include <algorithm>
 #include <sstream>
 #include <functional>
 #include <cmath>
@@ -296,6 +297,15 @@ bool SemanticContext::analyze(Program* program) {
             finalizeSlot(slot);
         }
     }
+    // Resolve every named requirement before checking bodies so calls can
+    // propagate it even through forward references and recursive groups.
+    for (size_t i = 0; i < sourceDeclarationCount; ++i) {
+        auto* function = dynamic_cast<FunctionDecl*>(program->declarations[i].get());
+        if (!function || function->effectNeeds.empty()) continue;
+        setDeclarationContext(function);
+        setDiagnosticLocation(function);
+        resolveEffectRequirements(function);
+    }
     // Pass 2a: materialize all trait method sets before checking any impl or
     // generic call. This also supports trait declarations after their uses.
     for (size_t i = 0; i < sourceDeclarationCount; ++i) {
@@ -370,6 +380,55 @@ bool SemanticContext::analyze(Program* program) {
     return mErrors.empty();
 }
 
+FunctionDecl* SemanticContext::resolveEffectOperation(const IdentifierExpr& name) {
+    auto* symbol = lookupSymbol(name.name);
+    const auto family = mFunctionFamilies.find(sourceDeclarationKey(name.name, false));
+    if (!symbol || symbol->kind != SymbolKind::Function || !symbol->genericDecl ||
+        family == mFunctionFamilies.end() || family->second.size() != 1 ||
+        family->second.front() != symbol->genericDecl) {
+        error("effect operation '" + name.name +
+              "' must name a unique module function", name.line, name.col);
+        return nullptr;
+    }
+    auto* function = symbol->genericDecl;
+    if (!function->typeParams.empty() || function->isExtern || function->isKernel ||
+        function->isConstexpr || function->isSelector || !function->abi.empty() ||
+        !function->returnType || mConstraints.hasUnresolved(symbol->returnType) ||
+        std::any_of(function->params.begin(), function->params.end(),
+                    [this](const Param& param) {
+                        return !param.type || mConstraints.hasUnresolved(param.inferredType);
+                    })) {
+        error("effect operation '" + name.name +
+              "' requires an ordinary non-generic function with an explicit signature",
+              name.line, name.col);
+        return nullptr;
+    }
+    return function;
+}
+
+void SemanticContext::resolveEffectRequirements(FunctionDecl* function) {
+    if (!function->typeParams.empty() || function->isExtern || function->isKernel ||
+        function->isConstexpr || function->isSelector || !function->abi.empty() ||
+        function->name == "main") {
+        error("'needs' requires an ordinary non-generic module function other than the entry point",
+              function->line, function->col);
+        return;
+    }
+    std::vector<luna::effects::OperationKey> operations;
+    for (const auto& name : function->effectNeeds) {
+        auto* operation = resolveEffectOperation(*name);
+        if (!operation) continue;
+        recordDeclarationReference(name.get(), name->name.size(), operation);
+        auto key = effectOperationKey(mProgram, operation);
+        if (std::find(operations.begin(), operations.end(), key) != operations.end()) {
+            error("duplicate effect requirement '" + name->name + "'", name->line, name->col);
+        } else {
+            operations.push_back(std::move(key));
+        }
+    }
+    function->effectRequirements = luna::effects::Requirements(std::move(operations));
+}
+
 void SemanticContext::rebuildSymbolCatalog() {
     std::vector<luna::selector::CatalogSymbol> symbols;
     if (!mProgram) {
@@ -398,7 +457,8 @@ void SemanticContext::rebuildSymbolCatalog() {
         return Type::makeFunction(
             std::move(parameters), resolved(function->inferredReturnType),
             std::move(contracts),
-            {luna::ownership::Relation::Owned, function->returnUsage});
+            {luna::ownership::Relation::Owned, function->returnUsage},
+            function->effectRequirements);
     };
     const auto appendProjection = [&](Decl* declaration,
                                       luna::selector::CatalogSymbolKind kind,

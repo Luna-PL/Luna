@@ -694,6 +694,11 @@ TypePtr BodyAnalyzer::analyzeIteratorCall(
                   call->line, call->col);
             return TyUnknown;
         }
+        if (!type->effectRequirements.empty()) {
+            mContext.error(context + " requires a callback without open effect requirements",
+                           call->line, call->col);
+            return TyUnknown;
+        }
         if (type->paramTypes.size() != parameterCount) {
             mContext.error(context + " requires a callable with " +
                   std::to_string(parameterCount) + " parameter" +

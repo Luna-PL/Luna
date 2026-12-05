@@ -389,6 +389,30 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
 }
 
 std::unique_ptr<Expr> Parser::parsePrimary() {
+    if (check(TokenKind::Identifier) && peek().lexeme == "effect" &&
+        peekAhead(1).kind == TokenKind::Identifier) {
+        const auto start = advance();
+        const auto target = peek();
+        std::string name;
+        parseQualifiedName(name);
+        auto operation = std::make_unique<IdentifierExpr>(std::move(name));
+        operation->sourcePath = mSourceName;
+        operation->line = target.line;
+        operation->col = target.col;
+        auto request = std::make_unique<CallExpr>();
+        request->isEffectRequest = true;
+        request->sourcePath = mSourceName;
+        request->line = start.line;
+        request->col = start.col;
+        request->callee = std::move(operation);
+        if (match(TokenKind::LParen)) {
+            if (!check(TokenKind::RParen)) request->args = parseArgs();
+            consume(TokenKind::RParen, "Expected ')' after effect request arguments");
+        } else {
+            addError("Expected '(' after effect operation name");
+        }
+        return request;
+    }
     if (match(TokenKind::Select)) return parseSelectExpr();
     if (match(TokenKind::At)) {
         const Token start = mTokens[mPos - 1];

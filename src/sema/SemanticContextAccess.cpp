@@ -153,6 +153,10 @@ TypePtr BodyContextAccess::instantiateNominal(
     return mOwner.instantiateNominal(type, arguments);
 }
 
+FunctionDecl* BodyContextAccess::resolveEffectOperation(const IdentifierExpr& name) {
+    return mOwner.resolveEffectOperation(name);
+}
+
 SymbolInfo* BodyContextAccess::lookupSymbol(const std::string& name) {
     return mOwner.lookupSymbol(name);
 }

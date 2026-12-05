@@ -1,7 +1,8 @@
 # EffEnv 实验分支：与 Luna 0.3 的接点
 
-> 工作草案，未实现的提案。分支 `experiment/effenv-design` 不改变 `main` 的 0.3
-> 语义。下述代码是说明类型与求值顺序的伪代码，不是当前 Luna 可解析的源码。
+> 实验分支 `experiment/effenv-design` 已支持请求与开放需求的前端检查。
+> 「最小用户模型」中的 `EffEnv`、`apply` 与 `resume` 示例用于说明提案。
+> 「已实现的前端保证」给出可用 `luna analyze` 检查的源码。
 
 ## 要检验的问题
 
@@ -23,8 +24,8 @@ Slot/Fragment 还承担宿主候选发现、版本固定、动态注入和热替
 1. `effect op(args)` 是显式请求，普通 `op(args)` 仍是普通调用。请求身份由解析后
    的名义符号（必要时包含泛型实例）确定，而非字符串；借用普通函数签名规定参数
    和恢复值类型是候选方案，不以该函数是否纯或是否有默认实现作为安全依据。
-2. `handler` 构造一等 EffEnv。定义与实例、实例与某次调用的活动处理边界分别是
-   不同的概念；单纯保存实例不会捕获当前调用栈。
+2. `handler` 定义处理策略。一等 `EffEnv` 保存处理器实例，可保存、传递、组合和
+   捕获。调用绑定后的闭包才建立活动处理边界，届时才有可定界的调用栈。
 3. `apply(f, env)` **只构造闭包**，不运行 `f`。调用闭包才建立处理边界并运行
    `f`。`with env { body }` 可作为立即运行的表层写法，暂不作为第一阶段必需项。
 4. `resume(k, value)` **只构造闭包**；调用所得闭包才恢复定界续体。第一阶段
@@ -55,7 +56,7 @@ g(a) // 编译期可知缺少 Log 时拒绝；不先运行一部分 f
 
 | 已有基础 | 证据与可复用部分 | 缺口 |
 | --- | --- | --- |
-| 捕获式闭包 | `src/core/TypeSystem.h` 的 `TypeKind::Closure` 与 `capturedFields`；MoonIR `MakeClosure` / `EnvLoad`；`src/codegen/CodeGeneratorCalls.cpp` 的闭包调用 | 函数类型尚无开放请求维度；`apply` 产生的闭包需可验证的环境布局 |
+| 捕获式闭包 | `src/core/TypeSystem.h` 的 `TypeKind::Closure` 与 `capturedFields`；MoonIR `MakeClosure` / `EnvLoad`；`src/codegen/CodeGeneratorCalls.cpp` 的闭包调用 | 函数类型已携带开放需求；`apply` 产生的闭包需可验证的环境布局 |
 | 所有权与清理 | `src/sema/OwnershipCheckerExpressions.cpp`、`src/codegen/CodeGeneratorCleanup.cpp`；Copy 与 affine 捕获回归 | 借用捕获仍被明确拒绝；续体逃逸和多次恢复的资源状态无规则 |
 | 旧控制机制 | `src/parser/AST.h` 的 `ApplyStmt`/`ResumeStmt`；`src/parser/ParserStatements.cpp` 的 `apply fragment {}` 和 `resume;` | 旧 `apply` 只接受静态 Fragment 或计划中的 Ref，旧 `resume` 是语句；不能仅改名冒充新语义 |
 | 部分动态传播 | `docs/fragments.zh-CN.md` 描述了旧 RuntimeSlot 的定界 callback 与按需 context 传播 | 旧 callback 是 stack-scoped、single-shot，不能直接返回为新模型的延迟闭包 |
@@ -83,14 +84,24 @@ g(a) // 编译期可知缺少 Log 时拒绝；不先运行一部分 f
 丢弃闭包时恰好清理一次。实现阶段为这些**语义差别**增加测试，不为单纯的
 语法重命名添加测试。
 
-论文对照将 EAC 2020/System Ξ 作为出发点，以 Boxes/System C 和当前 Effekt
-的一等函数、捕获与调度器案例作为直接对照。性能结论主要来自 Luna 内相同后端
-的对照配置；跨语言数字仅作补充。特别比较 `resume(k,v)` 与已有的
-`box { resume(v) }`：若仅少写一个包装，不能据此宣称表达能力提升。
+### 设计假设与对照
 
-目前最准确的贡献表述是：**评估强类型 EffEnv 的函数式绑定能否在 Luna 的闭包
-和所有权框架下提供清楚的效应处理接口，以及为此实际需要增加哪些类型、控制
-流和运行时机制。** 是否比已有系统更简单、更安全或更快，留待证据判定。
+- EAC 2020 从调用点所需的能力出发，经显式传递能力实现有词法作用域的处理器。
+  Luna 先在类型里积累请求集合，再检验一等 EffEnv 如何供给能力并在调用时建立活动
+  边界。名义请求身份与某次调用中的处理器实例需要分别表示。
+  [EAC 2020 / System Ξ](https://pl.cs.uni-tuebingen.de/publications/brachthaeuser20effects/)
+- System C 用装箱把依赖作用域的计算转成一等值，在类型上保留捕获的信息。Luna
+  需要另外验证拥有型环境的移动与析构，并为借用型环境证明它的有效期。
+  [Boxes / System C](https://pl.cs.uni-tuebingen.de/publications/brachthaeuser22effects/)
+- Effekt 已展示把恢复包装进 thunk，排队后再调用，也展示了两个恢复分支。另一组
+  对照可用 OCaml 5 的单次续体加普通 thunk，考察延期、单次消费与放弃时的资源义务。
+  实验应记录显式包装数、所需类型标注、活动边界和捕获限制，并在 Luna 内比较相同
+  后端下的分配、捕获、恢复、清理与普通调用成本。
+  [Effekt 调度器](https://effekt-lang.org/docs/casestudies/scheduler)
+  [OCaml 5 单次续体](https://ocaml.org/manual/5.3/effects.html)
+
+一等续体、能力捕获、延迟分支和 COW 已有先例。本实验评估这些机制能否与 Luna
+的所有权及 ABI 配合，以及组合后的使用成本、编译器复杂度、安全边界和运行时成本。
 
 ## 当前原型进度
 
@@ -108,6 +119,46 @@ TypeId/ShapeId；空需求保留旧 0.3 身份。封存的 MoonIR `TypeRecord`
 该测试可用 C++17 编译器单独运行；CMake/CTest
 也已注册，但完整 Luna 构建仍依赖 LLVM 20–22。
 
-**尚未实现：**Luna 源码的 `effect` / `handler` 解析、开放需求的类型推断、
-`apply(f, env)` 闭包生成、定界续体和新控制流 lowering。当前原型不能运行
-文中的伪代码，也不能替代旧 Slot/Fragment。
+### 已实现的前端保证
+
+`effect op(args)` 与 `op(args)` 各有独立语义。`needs [op, ...]` 是当前
+实验的显式需求契约。声明阶段解析每个操作并去除顺序差异，允许前向引用。
+请求的键采用已有声明 `SymbolId`。同名且同签名的不同模块声明具有不同身份。
+请求的参数、所有权契约和表达式结果来自该操作的普通签名，普通调用则检查
+被调用函数自身的开放需求。下面的源码可以通过前端检查。
+
+```luna
+fn read(key: i32) -> i32 { return key; }
+
+fn fetch(key: i32) -> i32 needs [read] {
+    return effect read(key);
+}
+
+fn forward(key: i32) -> i32 needs [read] {
+    let pending = fetch;
+    return pending(key);
+}
+
+fn main() -> i32 { return read(0); }
+```
+
+当前只接受唯一解析的普通非泛型模块函数作为操作，参数和结果须有显式类型。
+`needs` 适用于普通非泛型模块函数，入口、FFI、GPU、编译期函数和方法没有该契约。
+函数值可通过本地推断保留需求。普通调用、间接调用、选择或声明引用既有的类型路径
+都会检查调用契约；普通函数类型标注不能抹去需求。普通 lambda 不从定义位置
+继承需求，迭代器回调要求其自身需求为空。尚无效应集合推断或效应多态。
+`luna analyze --message-format=json` 执行前端语义和既有所有权检查，
+`check`、`build` 和 `run` 遇到开放需求会在 MoonIR 降低入口报错。
+
+### 当前实验结论与下一步
+
+前端测试表明，现有声明身份、函数类型和所有权检查足以表达这一组静态约束。
+部分绑定及旧容器拒绝仍有核心层测试。当前源码无法构造 EffEnv、`handler`、
+延迟 `apply`、`resume` 或 `abort`，因此使用成本、暂停时的资源安全、
+编译器复杂度与运行时成本都仍待实测。
+
+下一步以单 handler、单次请求构造可验证的暂停边界。先为活跃所有者以及跨暂停借用
+定义表示和验证规则，再分别测试正常恢复、放弃以及失败时每项资源的清理次数与顺序。
+后续再检验部分绑定后的闭包、嵌套边界、作用域逃逸、跨模块 ABI 及旧 Slot/Fragment
+宿主职责的迁移。多次恢复只允许分叉可复制的明确状态；COW 的语义范围限定为这一状态，
+各分支已发生的外部写入照常生效。

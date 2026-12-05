@@ -274,6 +274,12 @@ inline std::string functionDeclarationIdentity(
         function);
 }
 
+inline luna::effects::OperationKey effectOperationKey(
+    const Program* program, const FunctionDecl* function) {
+    return {luna::identity::symbolIdFromCanonical(
+                functionDeclarationIdentity(program, function)), {}};
+}
+
 inline std::string effectivePackageId(const Program* program, const Decl* declaration) {
     if (declaration && !declaration->packageId.empty()) return declaration->packageId;
     if (program && !program->packageName.empty()) return program->packageName;

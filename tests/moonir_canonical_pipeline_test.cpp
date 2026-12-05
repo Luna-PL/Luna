@@ -53,6 +53,21 @@ int32_t markRuntimeFragmentResume(void* context) {
 
 int runCatalogProjectionTests() {
     trace("catalog projection");
+    {
+        luna::driver::CompilerPipeline pipeline;
+        if (pipeline.compileSourceToMoonIR(R"luna(
+fn read() -> i32 { return 7; }
+fn pending() -> i32 needs [read] { return effect read(); }
+fn main() -> i32 { return read(); }
+)luna", "<open-effect-requirements>") ||
+            pipeline.errorStage() != "moon-lower" ||
+            std::none_of(pipeline.errors().begin(), pipeline.errors().end(),
+                [](const auto& error) {
+                    return error.message.find("open effect requirements are supported only by frontend analysis")
+                        != std::string::npos;
+                }))
+            return fail("production pipeline did not stop before lowering open effects");
+    }
     // The semantic Symbol Catalog and sealed MoonIR must derive strong
     // identity from the same declaration projection. This fixture includes
     // every source declaration kind represented in canonical MoonIR, plus a

@@ -163,6 +163,7 @@ CompileTimeEvaluator::evaluateSelectorExpr(
         return updated;
     }
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        if (call->isEffectRequest) return std::nullopt;
         auto* callee = dynamic_cast<IdentifierExpr*>(call->callee.get());
         if (!callee) return std::nullopt;
         if (callee->name == "declaration_of" && call->args.size() == 1) {
@@ -190,7 +191,8 @@ CompileTimeEvaluator::evaluateSelectorExpr(
                     mContext.resolved(candidate->inferredReturnType),
                     std::move(contracts),
                     {luna::ownership::Relation::Owned,
-                     candidate->returnUsage});
+                     candidate->returnUsage},
+                     candidate->effectRequirements);
                 if (requested &&
                     !luna::types::sameType(requested, callable))
                     continue;

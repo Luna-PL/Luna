@@ -66,6 +66,10 @@ std::unique_ptr<moon::BlockStmt> LunaLowerer::lowerBlock(const ::BlockStmt* bloc
 std::unique_ptr<moon::FunctionDecl> LunaLowerer::lowerFunction(
     const ::FunctionDecl* function) {
     if (!function) return nullptr;
+    if (!function->effectRequirements.empty()) {
+        error(function, "open effect requirements are supported only by frontend analysis");
+        return nullptr;
+    }
     auto result = std::make_unique<moon::FunctionDecl>();
     result->location = locationOf(function);
     result->name = function->name;

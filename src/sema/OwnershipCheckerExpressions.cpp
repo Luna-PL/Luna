@@ -117,7 +117,7 @@ bool OwnershipChecker::checkCallExpr(CallExpr* call) {
             return false;
     }
     if (auto* callee = dynamic_cast<IdentifierExpr*>(call->callee.get());
-        callee &&
+        !call->isEffectRequest && callee &&
         (callee->name == "clone" || callee->name == "is_ok" || callee->name == "is_err")) {
         return call->args.size() == 1 && checkExpr(call->args.front().get());
     }
