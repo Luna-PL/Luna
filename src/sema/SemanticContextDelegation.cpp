@@ -465,7 +465,13 @@ SymbolInfo* SemanticContext::lookupSymbol(const std::string& name) {
     // Lexical bindings and compiler built-ins deliberately shadow package
     // declarations for an unqualified name.
     if (name.find("::") == std::string::npos) {
-        if (auto* direct = mSymTable.lookup(name)) return direct;
+        if (auto* direct = mSymTable.lookup(name)) {
+            if (direct->kind == SymbolKind::HiddenEffectBinding) {
+                error("computation-local binding '" + name + "' is outside the handler scope");
+                return nullptr;
+            }
+            return direct;
+        }
     }
     return mSymTable.lookup(sourceDeclarationKey(name));
 }

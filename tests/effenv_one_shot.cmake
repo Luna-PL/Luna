@@ -1,5 +1,5 @@
 set(source "${LUNA_SOURCE_DIR}/tests/fixtures/effenv_one_shot.luna")
-set(expected "10\n11\n12\n13\n14\n15\n16\n27\n20\n21\n22\n2\n31\n32\n33\n3\n40\n41\n42\n43\n50")
+set(expected "10\n11\n12\n13\n14\n15\n16\n27\n20\n21\n22\n2\n31\n32\n33\n3\n40\n41\n42\n43\n50\n60\n65\n100\n62\n64\n66\n65\n125\n63\n65\n67\n300\n70\n71")
 
 function(check_execution mode expected_output)
     execute_process(

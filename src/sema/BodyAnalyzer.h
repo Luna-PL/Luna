@@ -64,6 +64,7 @@ private:
     TypePtr analyzeForStmt(ForStmt* stmt, TypePtr expectedReturn);
     TypePtr analyzeLambdaExpr(LambdaExpr* expr);
     TypePtr analyzeHandledEffect(HandledEffectExpr* expr);
+    void checkSuspendedBindings(const LambdaExpr& continuation, CaptureFrame& frame);
     TypePtr analyzeVariantConstructExpr(VariantConstructExpr* expr);
     TypePtr analyzeRecordLiteralExpr(RecordLiteralExpr* expr);
     TypePtr analyzeTryExpr(TryExpr* expr);

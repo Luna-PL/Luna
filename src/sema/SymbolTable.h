@@ -8,7 +8,8 @@
 #include <memory>
 
 enum class SymbolKind {
-    Variable, Function, Fragment, Slot, Struct, Trait, TypeParam, Metadata
+    Variable, Function, Fragment, Slot, Struct, Trait, TypeParam, Metadata,
+    HiddenEffectBinding
 };
 
 struct FunctionDecl; // forward

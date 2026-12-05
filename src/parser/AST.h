@@ -99,6 +99,8 @@ struct Stmt : ASTNode {};
 
 struct BlockStmt : Stmt {
     std::vector<std::unique_ptr<Stmt>> stmts;
+    // A generated handler body cannot name locals introduced by its computation.
+    std::vector<std::string> hiddenEffectBindings;
 };
 
 struct LetStmt : Stmt {
@@ -496,6 +498,9 @@ struct LambdaExpr : Expr {
     std::unique_ptr<TypeAST> returnType; // nullptr = auto-infer
     std::unique_ptr<BlockStmt> body;
     bool isOnce = false;
+    // Present on a suspended computation. Its prefix owners remain live
+    // even when the computation after the request does not read them.
+    std::optional<std::vector<std::string>> effectPrefixBindings;
     // Set during sema (closure analysis)
     TypePtr closureType;
     std::vector<std::string> captures;

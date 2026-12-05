@@ -3,6 +3,8 @@
 #include "SemanticAnalysisSupport.h"
 
 #include <algorithm>
+#include <iterator>
+#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -48,14 +50,34 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
     }
 
     auto& computation = expression->computation;
-    auto* first = computation->stmts.empty()
-        ? nullptr : dynamic_cast<LetStmt*>(computation->stmts.front().get());
-    auto* request = first ? dynamic_cast<CallExpr*>(first->initializer.get()) : nullptr;
-    if (!first || !request || !request->isEffectRequest || first->typeAnnotation ||
-        first->isConst || first->hasExplicitUsage || first->hasInheritedUsage) {
-        mContext.error("an inline handler computation must start with 'let value = effect op(...)'",
+    const auto suspension = std::find_if(computation->stmts.begin(), computation->stmts.end(),
+        [](const auto& statement) {
+            const auto* binding = dynamic_cast<const LetStmt*>(statement.get());
+            const auto* call = binding ? dynamic_cast<const CallExpr*>(binding->initializer.get()) : nullptr;
+            return call && call->isEffectRequest;
+        });
+    auto* receivedBinding = suspension == computation->stmts.end()
+        ? nullptr : static_cast<LetStmt*>(suspension->get());
+    if (!receivedBinding || receivedBinding->typeAnnotation || receivedBinding->isConst ||
+        receivedBinding->hasExplicitUsage || receivedBinding->hasInheritedUsage) {
+        mContext.error("an inline handler requires a top-level 'let value = effect op(...)'",
                        expression->line, expression->col);
         return TyUnknown;
+    }
+    auto* request = static_cast<CallExpr*>(receivedBinding->initializer.get());
+
+    std::vector<std::string> prefixBindings;
+    std::unordered_set<std::string> prefixNames;
+    for (auto statement = computation->stmts.begin(); statement != suspension; ++statement) {
+        const auto* local = dynamic_cast<const LetStmt*>(statement->get());
+        if (!local) continue;
+        if (local->name == receivedBinding->name || mContext.lookupSymbol(local->name) ||
+            !prefixNames.insert(local->name).second) {
+            mContext.error("a pre-request computation binding must not shadow '" + local->name + "'",
+                           local->line, local->col);
+            return TyUnknown;
+        }
+        prefixBindings.push_back(local->name);
     }
     auto* requestName = dynamic_cast<IdentifierExpr*>(request->callee.get());
     auto* operation = mContext.resolveEffectOperation(*expression->operation);
@@ -101,6 +123,9 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
     auto boundary = located(std::make_unique<LambdaExpr>(), *expression);
     boundary->returnType = mContext.typeToAST(answer);
     boundary->body = located(std::make_unique<BlockStmt>(), *expression);
+    for (auto statement = computation->stmts.begin(); statement != suspension; ++statement)
+        boundary->body->stmts.push_back(std::move(*statement));
+    expression->handler->hiddenEffectBindings = prefixBindings;
     std::vector<std::unique_ptr<Stmt>> handlerParameters;
     for (size_t index = 0; index < request->args.size(); ++index) {
         auto argument = located(std::make_unique<LetStmt>(), *request);
@@ -118,11 +143,12 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
     auto continuation = located(std::make_unique<LambdaExpr>(), *request);
     continuation->isOnce = true;
     continuation->returnType = mContext.typeToAST(answer);
+    continuation->effectPrefixBindings = std::move(prefixBindings);
     Param received;
-    received.name = first->name;
+    received.name = receivedBinding->name;
     received.type = mContext.typeToAST(resumeType);
     continuation->params.push_back(std::move(received));
-    computation->stmts.erase(computation->stmts.begin());
+    computation->stmts.erase(computation->stmts.begin(), std::next(suspension));
     continuation->body = std::move(computation);
     const auto* continuationView = continuation.get();
 
@@ -143,7 +169,6 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
         mContext.error("the handler and resumed computation must each return their answer on every path",
                        expression->line, expression->col);
 
-    size_t owners = 0;
     for (const auto& name : boundaryView->captures) {
         const auto* binding = mContext.lookupSymbol(name);
         const auto type = binding ? mContext.resolved(binding->type) : TyUnknown;
@@ -155,16 +180,52 @@ TypePtr BodyAnalyzer::analyzeHandledEffect(HandledEffectExpr* expression) {
                            expression->line, expression->col);
             continue;
         }
-        if (binding->usage != luna::ownership::Usage::Copy) {
-            ++owners;
-            if (std::find(continuationView->captures.begin(), continuationView->captures.end(),
-                          name) == continuationView->captures.end())
-                mContext.error("affine capture '" + name + "' must belong to the resumed computation",
-                               expression->line, expression->col);
+        if (binding->usage != luna::ownership::Usage::Copy &&
+            std::find(continuationView->captures.begin(), continuationView->captures.end(),
+                      name) == continuationView->captures.end())
+            mContext.error("affine capture '" + name + "' must belong to the resumed computation",
+                           expression->line, expression->col);
+    }
+    return result;
+}
+
+void BodyAnalyzer::checkSuspendedBindings(const LambdaExpr& continuation, CaptureFrame& frame) {
+    for (const auto& name : *continuation.effectPrefixBindings) {
+        const auto* binding = mContext.lookupSymbol(name);
+        if (!binding) continue;
+        const auto type = mContext.resolved(binding->type);
+        if (type->kind == TypeKind::Reference ||
+            binding->relation != luna::ownership::Relation::Owned ||
+            binding->usage == luna::ownership::Usage::Linear) {
+            mContext.error("binding '" + name + "' cannot stay live at the effect request",
+                           continuation.line, continuation.col);
+            continue;
         }
+        // Capturing a live owner also transfers its cleanup, even when the
+        // suffix never reads it. Ownership checking validates the move at
+        // the request, including loans and values consumed in the prefix.
+        if ((binding->usage != luna::ownership::Usage::Copy || binding->isHeapAllocated) &&
+            std::find(frame.captures.begin(), frame.captures.end(), name) == frame.captures.end())
+            frame.captures.push_back(name);
+    }
+    size_t owners = 0;
+    for (const auto& name : frame.captures) {
+        const auto* binding = mContext.lookupSymbol(name);
+        if (!binding) continue;
+        mContext.mConstraints.defaultNumeric(binding->type);
+        const auto type = mContext.resolved(binding->type);
+        if (!allowedEffectCapture(type) ||
+            (binding->isHeapAllocated && !typeRequiresCleanup(type)) ||
+            binding->relation != luna::ownership::Relation::Owned ||
+            binding->usage == luna::ownership::Usage::Linear) {
+            mContext.error("unsupported capture '" + name + "' at the effect request",
+                           continuation.line, continuation.col);
+            continue;
+        }
+        if (binding->usage != luna::ownership::Usage::Copy || binding->isHeapAllocated)
+            ++owners;
     }
     if (owners > 1)
         mContext.error("inline effect boundaries support at most one affine capture",
-                       expression->line, expression->col);
-    return result;
+                       continuation.line, continuation.col);
 }

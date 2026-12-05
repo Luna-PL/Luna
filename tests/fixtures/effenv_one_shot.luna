@@ -85,11 +85,51 @@ fn without_captures() -> i32 {
     };
 }
 
+fn prefix(mode: i32) -> i32 {
+    return with handler operation(arg, k) -> i32 {
+        if arg == 63 {
+            let pending = resume(k, arg);
+            print(64);
+            return pending();
+        }
+        abort(k);
+        print(67);
+        return 300;
+    } {
+        let state = new Marker(65);
+        if mode == 0 {
+            print(60);
+            return 100;
+        }
+        let key = trace(61 + mode);
+        let answer = effect operation(key + 1);
+        print(66);
+        return key + answer;
+    };
+}
+
+fn prefix_failure() -> Result<i32, i32> {
+    return with handler operation(arg, k) -> Result<i32, i32> {
+        print(999);
+        let pending = resume(k, arg);
+        return pending();
+    } {
+        let state = new Marker(70);
+        let key = failed(71)?;
+        let answer = effect operation(key);
+        return Ok(answer);
+    };
+}
+
 fn main() -> i32 {
     print(resumed());
     print(aborted());
     print(dropped());
     print(unwrap_err(resumed_failure()));
     print(without_captures());
+    print(prefix(0));
+    print(prefix(1));
+    print(prefix(2));
+    print(unwrap_err(prefix_failure()));
     return 0;
 }

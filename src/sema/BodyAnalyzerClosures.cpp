@@ -133,6 +133,7 @@ TypePtr BodyAnalyzer::analyzeLambdaExpr(LambdaExpr* le) {
 
         CaptureFrame frame = std::move(mCaptureFrames.back());
         mCaptureFrames.pop_back();
+        if (le->effectPrefixBindings) checkSuspendedBindings(*le, frame);
         if (!mCaptureFrames.empty()) {
             auto& enclosing = mCaptureFrames.back();
             for (const auto& name : frame.captures) {
